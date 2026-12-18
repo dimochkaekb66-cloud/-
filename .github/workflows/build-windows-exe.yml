@@ -1,0 +1,62 @@
+name: Build BRO AI Windows EXE
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - name: Get BRO AI source
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+
+      - name: Install CPU PyTorch
+        run: python -m pip install --upgrade pip
+
+      - name: Download PyTorch CPU package
+        run: python -m pip install --index-url https://download.pytorch.org/whl/cpu torch
+
+      - name: Install desktop interface and EXE builder
+        run: python -m pip install PySide6 PyInstaller
+
+      - name: Build a single windowed EXE
+        run: >-
+          python -m PyInstaller
+          --noconfirm
+          --clean
+          --onefile
+          --windowed
+          --name BRO_AI
+          --collect-all torch
+          --collect-all PySide6
+          main.py
+
+      - name: Check that the EXE exists
+        shell: pwsh
+        run: |
+          if (!(Test-Path 'dist/BRO_AI.exe')) {
+            throw 'BRO_AI.exe was not created.'
+          }
+          Get-Item 'dist/BRO_AI.exe' | Format-List Name,Length,FullName
+
+      - name: Upload the finished EXE
+        uses: actions/upload-artifact@v4
+        with:
+          name: BRO_AI-Windows-EXE
+          path: dist/BRO_AI.exe
+          if-no-files-found: error
+          compression-level: 0
