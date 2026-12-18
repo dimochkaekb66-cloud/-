@@ -106,7 +106,16 @@ class MainWindow(QMainWindow):
         self.steps.setRange(50, 20000)
         self.steps.setValue(1200)
         self.progress = QProgressBar()
-        self.loss_label = QLabel("Loss: —")
+        self.loss_label = QLabel("Шаги обучения: 0")
+        self.error_title = QLabel("Шкала ошибок модели (loss) — чем ниже, тем лучше")
+        self.error_bar = QProgressBar()
+        self.error_bar.setRange(0, 1000)
+        self.error_bar.setValue(1000)
+        self.error_bar.setFormat("Ошибка: ожидание обучения")
+        self.error_bar.setToolTip(
+            "Показывает текущую ошибку предсказания следующего символа. "
+            "Это учебная метрика, а не процент правильных ответов."
+        )
         self.train_btn = QPushButton("Добавить TXT-файлы")
         self.train_btn.clicked.connect(self.choose_files)
         self.start_btn = QPushButton("Начать обучение")
@@ -125,6 +134,8 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.stop_btn)
         layout.addWidget(self.progress)
         layout.addWidget(self.loss_label)
+        layout.addWidget(self.error_title)
+        layout.addWidget(self.error_bar)
         layout.addStretch()
         return page
 
@@ -221,7 +232,10 @@ class MainWindow(QMainWindow):
     def on_progress(self, step, total, loss):
         self.progress.setMaximum(total)
         self.progress.setValue(step)
-        self.loss_label.setText(f"Шаг: {step}/{total} | Loss: {loss:.4f}")
+        self.loss_label.setText(f"Шаг: {step}/{total} | Ошибка (loss): {loss:.4f}")
+        # Чем меньше loss, тем меньше заполнение шкалы ошибок.
+        self.error_bar.setValue(max(0, min(1000, int(loss * 100))))
+        self.error_bar.setFormat(f"Loss: {loss:.4f} — меньше = лучше")
 
     def stop_training(self):
         if self.thread:
