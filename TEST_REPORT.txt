@@ -1,0 +1,12 @@
+BRO AI - archive test report
+
+Previously checked in the available Linux environment:
+- PyTorch model loading and a small training test;
+- saving and reloading model weights;
+- generating a test continuation after reloading.
+
+Not checked in this environment:
+- Windows executable compilation and launch;
+- Windows GUI behavior after packaging.
+
+The Windows build is performed by .github/workflows/build-windows-exe.yml.
