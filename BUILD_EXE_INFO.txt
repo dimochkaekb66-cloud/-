@@ -1,0 +1,13 @@
+BRO AI WINDOWS EXE
+
+The GitHub Actions workflow builds one GUI executable named BRO_AI.exe.
+No BAT file or local command prompt is needed.
+
+After a successful Actions run, download the artifact named BRO_AI-Windows-EXE.
+It contains BRO_AI.exe.
+
+The application stores chats, model weights and training text under:
+%LOCALAPPDATA%\BRO_AI
+
+This build uses CPU-only PyTorch. The current model is an experimental
+character-level Transformer initialized with random weights, not a ChatGPT clone.
