@@ -50,8 +50,7 @@ torch::TensorOptions cpuLongOptions() {
 std::pair<torch::Tensor, torch::Tensor> makeBatch(
     const torch::Tensor& source,
     const std::vector<int64_t>& starts,
-    int64_t blockSize,
-    int64_t batchSize) {
+    int64_t blockSize) {
 
     const int64_t batchSize = static_cast<int64_t>(starts.size());
     const auto contiguousSource = source.contiguous();
