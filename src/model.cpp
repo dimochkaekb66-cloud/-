@@ -415,7 +415,7 @@ TrainingResult trainModel(
     model->train();
     while (completed < steps && !stopRequested.load()) {
         const int64_t maximumStart =
-            trainingData.size(0) - kBlockSize - 1;
+            trainingData.size(0) - config.blockSize - 1;
         const auto starts = randomStarts(config.batchSize, maximumStart, random);
         auto [x, y] = makeBatch(trainingData, starts, config.blockSize);
 
@@ -458,7 +458,7 @@ TrainingResult trainModel(
     }
 
     if (!validationStarts.empty()) {
-        validationLoss = evaluateModel(model, validationData, validationStarts);
+        validationLoss = evaluateModel(model, validationData, validationStarts, config.blockSize);
     }
 
     saveCheckpoint(
