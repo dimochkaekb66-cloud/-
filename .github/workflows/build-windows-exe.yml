@@ -60,7 +60,23 @@ jobs:
               throw "Source needs at least one path prefix: $($source.id)"
             }
           }
-          if ($registry.built_in_sources.Count -lt 1) { throw 'No built-in web sources were configured.' }
+          if ($registry.built_in_sources.Count -ne 8) { throw 'The built-in allowlist must contain exactly 8 approved hosts.' }
+          foreach ($source in $registry.built_in_sources) {
+            if (!$source.default_urls -or $source.default_urls.Count -lt 1) {
+              throw "Each built-in source must define at least one approved starter URL: $($source.id)"
+            }
+            foreach ($seed in $source.default_urls) {
+              $seedUri = [System.Uri]$seed
+              if ($seedUri.Scheme -ne 'https' -or $seedUri.Host -ne $source.host -or $seedUri.Query -or $seedUri.Fragment) {
+                throw "A default URL is outside the safe page policy: $($source.id)"
+              }
+              $pathAllowed = $false
+              foreach ($prefixPath in $source.allowed_path_prefixes) {
+                if ($seedUri.AbsolutePath.StartsWith($prefixPath, [System.StringComparison]::Ordinal)) { $pathAllowed = $true }
+              }
+              if (!$pathAllowed) { throw "A default URL is outside the approved path scope: $($source.id)" }
+            }
+          }
 
       - name: Install Qt for native Windows
         uses: jurplel/install-qt-action@v4
