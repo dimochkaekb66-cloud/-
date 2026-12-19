@@ -1009,8 +1009,11 @@ void MainWindow::startTraining() {
     if (targetLossInput_) targetLossInput_->setEnabled(false);
     if (useGpuCheck_) useGpuCheck_->setEnabled(false);
     const bool trainUntilTarget = untilTargetCheck_ && untilTargetCheck_->isChecked();
-    stepProgress_->setRange(trainUntilTarget ? 0 : 0,
-                            trainUntilTarget ? 0 : stepsInput_->value());
+    if (trainUntilTarget) {
+        stepProgress_->setRange(0, 0);
+    } else {
+        stepProgress_->setRange(0, stepsInput_->value());
+    }
     stepProgress_->setValue(0);
     lossProgress_->setValue(1000);
     lossProgress_->setFormat(QStringLiteral("Loss: рассчитывается…"));
@@ -1034,7 +1037,7 @@ void MainWindow::startTraining() {
         this);
 
     connect(trainingWorker_, &TrainingWorker::progressChanged,
-            this, [this, willUseGpu](int step, int total, double loss, double validationLoss) {
+            this, [this, willUseGpu, trainUntilTarget](int step, int total, double loss, double validationLoss) {
         if (total > 0) {
             stepProgress_->setRange(0, total);
             stepProgress_->setValue(step);
