@@ -126,11 +126,15 @@ jobs:
             throw "BRO_AI.exe was not created."
           }
           Copy-Item $exe -Destination $package
+          $updaterExe = "$env:GITHUB_WORKSPACE\build\Release\BRO_AI_Updater.exe"
+          if (!(Test-Path $updaterExe)) { throw "BRO_AI_Updater.exe was not created." }
+          Copy-Item $updaterExe -Destination $package
           Copy-Item "$env:LIBTORCH_ROOT\lib\*.dll" -Destination $package
           $config = "$env:GITHUB_WORKSPACE\build\Release\config"
           if (!(Test-Path "$config\web_sources.json")) { throw "BRO AI source registry was not packaged by CMake." }
           Copy-Item $config -Destination $package -Recurse -Force
           & "$env:QT_ROOT_DIR\bin\windeployqt.exe" --release --compiler-runtime --dir $package "$package\BRO_AI.exe"
+          & "$env:QT_ROOT_DIR\bin\windeployqt.exe" --release --compiler-runtime --dir $package "$package\BRO_AI_Updater.exe"
           @"
           BRO AI — Native C++ Edition
 
@@ -140,6 +144,8 @@ jobs:
 
           Local data is stored in %LOCALAPPDATA%\BRO_AI.
           The native model checkpoint is bro_ai_cpp.pt.
+          BRO_AI_Updater.exe applies differential updates when a matching patch is available.
+          The first 0.10.0 install is the updater bootstrap; future compatible releases replace changed files only.
           The built-in source catalog is embedded and also supplied in config\web_sources.json.
           Website training is HTTPS-only and uses only explicitly selected pages from the built-in allowlist.
           No page crawling, script execution, downloads, uploads or shell commands are enabled.
@@ -147,11 +153,94 @@ jobs:
           Compress-Archive -Path "$package\*" -DestinationPath "$env:GITHUB_WORKSPACE\BRO_AI-Windows-x64.zip" -CompressionLevel Optimal
           Get-Item "$env:GITHUB_WORKSPACE\BRO_AI-Windows-x64.zip" | Format-List Name,Length,FullName
 
+      - name: Prepare differential update manifest
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $repo = $env:GITHUB_REPOSITORY
+          $headers = @{
+            Authorization = "Bearer $env:GH_TOKEN"
+            Accept = "application/vnd.github+json"
+            "X-GitHub-Api-Version" = "2022-11-28"
+          }
+          $versionText = (Get-Content 'include/bro/version.hpp' -Raw)
+          if ($versionText -notmatch 'BRO_AI_VERSION\s+"([^"]+)"') { throw 'BRO_AI_VERSION missing.' }
+          $targetVersion = $Matches[1]
+          $patchDir = "$env:GITHUB_WORKSPACE\update-assets"
+          New-Item -ItemType Directory -Force -Path $patchDir | Out-Null
+          $manifestFiles = @()
+          $incremental = $false
+          $baselineVersion = ""
+
+          try {
+            $latest = Invoke-RestMethod -Headers $headers -Uri "https://api.github.com/repos/$repo/releases/latest"
+            $baselineVersion = "$($latest.tag_name)".TrimStart('v')
+            $zipAsset = $latest.assets | Where-Object { $_.name -eq 'BRO_AI-Windows-x64.zip' } | Select-Object -First 1
+            if ($zipAsset) {
+              $oldZip = "$env:GITHUB_WORKSPACE\previous-release.zip"
+              Invoke-WebRequest -Headers $headers -Uri $zipAsset.browser_download_url -OutFile $oldZip
+              $oldDir = "$env:GITHUB_WORKSPACE\previous-release"
+              Expand-Archive -Path $oldZip -DestinationPath $oldDir -Force
+
+              # The 0.10.0 release bootstraps the updater. Subsequent releases can
+              # patch from a baseline that already contains BRO_AI_Updater.exe.
+              if (Test-Path "$oldDir\BRO_AI_Updater.exe") {
+                $oldUpdaterHash = (Get-FileHash "$oldDir\BRO_AI_Updater.exe" -Algorithm SHA256).Hash
+                $newUpdaterHash = (Get-FileHash "$env:GITHUB_WORKSPACE\package\BRO_AI_Updater.exe" -Algorithm SHA256).Hash
+                if ($oldUpdaterHash -eq $newUpdaterHash) {
+                  $incremental = $true
+                  $packageRoot = "$env:GITHUB_WORKSPACE\package"
+                  Get-ChildItem $packageRoot -File -Recurse | ForEach-Object {
+                    $file = $_
+                    $relative = $file.FullName.Substring($packageRoot.Length + 1).Replace('\','/')
+                    if ($relative -eq 'BRO_AI_Updater.exe') { return }
+                    $oldFile = Join-Path $oldDir ($relative.Replace('/','\'))
+                    $newHash = (Get-FileHash $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+                    $oldHash = if (Test-Path $oldFile) { (Get-FileHash $oldFile -Algorithm SHA256).Hash.ToLowerInvariant() } else { '' }
+                    if ($newHash -ne $oldHash) {
+                      $pathHash = [System.Security.Cryptography.SHA256]::Create()
+                      try {
+                        $pathBytes = [System.Text.Encoding]::UTF8.GetBytes($relative)
+                        $assetId = [System.Convert]::ToHexString($pathHash.ComputeHash($pathBytes)).ToLowerInvariant()
+                      } finally { $pathHash.Dispose() }
+                      $assetName = "file-$assetId.bin"
+                      Copy-Item $file.FullName (Join-Path $patchDir $assetName)
+                      $manifestFiles += [ordered]@{
+                        path = $relative
+                        asset_name = $assetName
+                        sha256 = $newHash
+                        size = [int64]$file.Length
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          } catch {
+            Write-Host "Incremental patch generation skipped: $($_.Exception.Message)"
+            $incremental = $false
+            $manifestFiles = @()
+            Get-ChildItem $patchDir -File | Remove-Item -Force
+          }
+
+          $manifest = [ordered]@{
+            schema_version = 1
+            baseline_version = $baselineVersion
+            target_version = $targetVersion
+            incremental_updates_available = [bool]$incremental
+            files = @($manifestFiles)
+          }
+          $manifest | ConvertTo-Json -Depth 8 | Set-Content -Path "$env:GITHUB_WORKSPACE\BRO_AI-update-manifest.json" -Encoding UTF8
+
       - name: Upload native C++ application
         uses: actions/upload-artifact@v4
         with:
           name: BRO_AI-Native-Cpp-Windows
-          path: BRO_AI-Windows-x64.zip
+          path: |
+            BRO_AI-Windows-x64.zip
+            BRO_AI-update-manifest.json
+            update-assets/*
           if-no-files-found: error
           compression-level: 0
 
@@ -171,4 +260,7 @@ jobs:
           tag_name: v${{ steps.app_version.outputs.version }}
           target_commitish: ${{ github.sha }}
           generate_release_notes: true
-          files: BRO_AI-Windows-x64.zip
+          files: |
+            BRO_AI-Windows-x64.zip
+            BRO_AI-update-manifest.json
+            update-assets/*
