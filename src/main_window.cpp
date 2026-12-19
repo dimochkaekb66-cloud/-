@@ -7,6 +7,7 @@
 #include <QComboBox>
 #include <QCloseEvent>
 #include <QDesktopServices>
+#include <QDoubleSpinBox>
 #include <QDir>
 #include <QFile>
 #include <QFileDialog>
@@ -99,7 +100,8 @@ void TrainingWorker::run() {
             stopRequested_);
 
         emit trainingFinished(
-            result.completedSteps, result.smoothedLoss, result.validationLoss);
+            result.completedSteps, result.smoothedLoss, result.validationLoss,
+            result.targetReached, result.usedGpu);
     } catch (const std::exception& exception) {
         emit trainingFailed(QString::fromUtf8(exception.what()));
     }
@@ -269,8 +271,12 @@ QWidget* MainWindow::createTrainingPage() {
         QStringLiteral("Добавляй TXT-файлы и наблюдай за обучением собственного Transformer."),
         page);
     subtitle->setObjectName(QStringLiteral("sectionHint"));
+    const bool gpuAvailable = cudaDeviceAvailable();
     auto* engineInfo = new QLabel(
-        QStringLiteral("Вычислительное ядро: C++ / LibTorch · CPU (GPU-обучение в Windows пока недоступно) · %1 потоков")
+        QStringLiteral("Вычислительное ядро: C++ / LibTorch · %1 · %2 потоков")
+            .arg(gpuAvailable
+                     ? QStringLiteral("CUDA-совместимый GPU обнаружен")
+                     : QStringLiteral("GPU backend не обнаружен — доступен CPU"))
             .arg(cpuThreadCount()), page);
     engineInfo->setObjectName(QStringLiteral("muted"));
     engineInfo->setWordWrap(true);
@@ -288,6 +294,24 @@ QWidget* MainWindow::createTrainingPage() {
     powerProfileCombo_->addItem(QStringLiteral("PRO — 8 слоёв / 320 dim"));
     powerProfileCombo_->addItem(QStringLiteral("Максимум — 10 слоёв / 384 dim (32 ГБ RAM)"));
     powerProfileCombo_->setCurrentIndex(1);
+
+    useGpuCheck_ = new QCheckBox(
+        QStringLiteral("Использовать GPU, если доступна (CUDA / ZLUDA)"), page);
+    useGpuCheck_->setChecked(gpuAvailable);
+    useGpuCheck_->setEnabled(gpuAvailable);
+    useGpuCheck_->setToolTip(
+        gpuAvailable
+            ? QStringLiteral("Обучение будет выполняться на обнаруженном CUDA-совместимом устройстве.")
+            : QStringLiteral("Для ускорения на RX 9060 XT нужна отдельная экспериментальная GPU-сборка "
+                             "с CUDA LibTorch и настроенным ZLUDA. Эта сборка пока работает на CPU."));
+    auto* gpuHint = new QLabel(
+        gpuAvailable
+            ? QStringLiteral("GPU готова к обучению.")
+            : QStringLiteral("В обычной CPU-сборке видеокарта не используется. "
+                             "Для AMD RX 9060 XT требуется экспериментальный ZLUDA backend."),
+        page);
+    gpuHint->setObjectName(QStringLiteral("sectionHint"));
+    gpuHint->setWordWrap(true);
 
     auto* threadsRow = new QHBoxLayout();
     threadsRow->addWidget(new QLabel(QStringLiteral("Потоки CPU:"), page));
@@ -322,6 +346,26 @@ QWidget* MainWindow::createTrainingPage() {
     stepsInput_->setValue(1200);
     stepsRow->addWidget(stepsInput_);
     stepsRow->addStretch();
+
+    auto* stopModeRow = new QHBoxLayout();
+    untilTargetCheck_ = new QCheckBox(
+        QStringLiteral("Учиться до целевого loss (без лимита шагов)"), page);
+    targetLossInput_ = new QDoubleSpinBox(page);
+    targetLossInput_->setRange(0.1, 5.0);
+    targetLossInput_->setSingleStep(0.1);
+    targetLossInput_->setDecimals(2);
+    targetLossInput_->setValue(1.0);
+    targetLossInput_->setEnabled(false);
+    targetLossInput_->setToolTip(
+        QStringLiteral("Порог проверочного cross-entropy loss. Это не число неправильных ответов."));
+    stopModeRow->addWidget(untilTargetCheck_);
+    stopModeRow->addStretch();
+    stopModeRow->addWidget(new QLabel(QStringLiteral("Целевой loss:"), page));
+    stopModeRow->addWidget(targetLossInput_);
+    connect(untilTargetCheck_, &QCheckBox::toggled, this, [this](bool enabled) {
+        if (stepsInput_) stepsInput_->setEnabled(!enabled);
+        if (targetLossInput_) targetLossInput_->setEnabled(enabled);
+    });
 
     addFilesButton_ = new QPushButton(QStringLiteral("＋  Добавить TXT-файлы"), page);    addFilesButton_->setObjectName(QStringLiteral("subtleButton"));
     connect(addFilesButton_, &QPushButton::clicked,
@@ -362,11 +406,14 @@ QWidget* MainWindow::createTrainingPage() {
     layout->addWidget(modelInfo);
     layout->addWidget(powerTitle);
     layout->addWidget(powerProfileCombo_);
+    layout->addWidget(useGpuCheck_);
+    layout->addWidget(gpuHint);
     layout->addLayout(threadsRow);
     layout->addWidget(powerProfileInfoLabel_);
     layout->addWidget(intro);
     layout->addWidget(filesLabel_);
     layout->addLayout(stepsRow);
+    layout->addLayout(stopModeRow);
     layout->addWidget(addFilesButton_);
     layout->addWidget(startButton_);
     layout->addWidget(stopButton_);
@@ -958,28 +1005,50 @@ void MainWindow::startTraining() {
     if (powerProfileCombo_) powerProfileCombo_->setEnabled(false);
     if (cpuThreadsInput_) cpuThreadsInput_->setEnabled(false);
     if (stepsInput_) stepsInput_->setEnabled(false);
-    stepProgress_->setRange(0, stepsInput_->value());
+    if (untilTargetCheck_) untilTargetCheck_->setEnabled(false);
+    if (targetLossInput_) targetLossInput_->setEnabled(false);
+    if (useGpuCheck_) useGpuCheck_->setEnabled(false);
+    const bool trainUntilTarget = untilTargetCheck_ && untilTargetCheck_->isChecked();
+    stepProgress_->setRange(trainUntilTarget ? 0 : 0,
+                            trainUntilTarget ? 0 : stepsInput_->value());
     stepProgress_->setValue(0);
     lossProgress_->setValue(1000);
     lossProgress_->setFormat(QStringLiteral("Loss: рассчитывается…"));
     lossLabel_->setText(QStringLiteral("Обучение запускается…"));
     validationLabel_->setText(QStringLiteral("Проверочный loss: рассчитывается…"));
 
+    TrainingConfig trainingConfig = trainingConfigForPreset(
+        powerProfileCombo_ ? powerProfileCombo_->currentIndex() : 1,
+        cpuThreadsInput_ ? cpuThreadsInput_->value() : cpuThreadCount());
+    trainingConfig.useGpu = useGpuCheck_ && useGpuCheck_->isChecked();
+    trainingConfig.trainUntilTargetLoss = trainUntilTarget;
+    trainingConfig.targetValidationLoss = targetLossInput_ ? targetLossInput_->value() : 1.0;
+    trainingConfig.validationPatience = 3;
+    const bool willUseGpu = trainingConfig.useGpu && cudaDeviceAvailable();
+
     trainingWorker_ = new TrainingWorker(
         trainingText_,
         modelFilePath(),
         stepsInput_->value(),
-        trainingConfigForPreset(powerProfileCombo_ ? powerProfileCombo_->currentIndex() : 1,
-                                cpuThreadsInput_ ? cpuThreadsInput_->value() : cpuThreadCount()),
+        trainingConfig,
         this);
 
     connect(trainingWorker_, &TrainingWorker::progressChanged,
-            this, [this](int step, int total, double loss, double validationLoss) {
-        stepProgress_->setRange(0, total);
-        stepProgress_->setValue(step);
+            this, [this, willUseGpu](int step, int total, double loss, double validationLoss) {
+        if (total > 0) {
+            stepProgress_->setRange(0, total);
+            stepProgress_->setValue(step);
+        } else {
+            stepProgress_->setRange(0, 0);
+        }
         lossLabel_->setText(
-            QStringLiteral("Шаг: %1/%2 · Сглаженный loss: %3")
-                .arg(step).arg(total).arg(loss, 0, 'f', 4));
+            total > 0
+                ? QStringLiteral("%1 · шаг %2/%3 · сглаженный loss: %4")
+                      .arg(willUseGpu ? QStringLiteral("GPU") : QStringLiteral("CPU"))
+                      .arg(step).arg(total).arg(loss, 0, 'f', 4)
+                : QStringLiteral("%1 · шаг %2 · обучение до достижения цели · loss: %3")
+                      .arg(willUseGpu ? QStringLiteral("GPU") : QStringLiteral("CPU"))
+                      .arg(step).arg(loss, 0, 'f', 4));
         lossProgress_->setValue(std::clamp(
             static_cast<int>(loss * 100.0), 0, 1000));
         lossProgress_->setFormat(
@@ -987,8 +1056,12 @@ void MainWindow::startTraining() {
 
         if (std::isfinite(validationLoss)) {
             validationLabel_->setText(
-                QStringLiteral("Проверочный loss: %1 (отложенная часть TXT)")
-                    .arg(validationLoss, 0, 'f', 4));
+                trainUntilTarget
+                    ? QStringLiteral("Проверочный loss: %1 · цель ≤ %2 (3 проверки подряд)")
+                          .arg(validationLoss, 0, 'f', 4)
+                          .arg(targetLossInput_->value(), 0, 'f', 2)
+                    : QStringLiteral("Проверочный loss: %1 (отложенная часть TXT)")
+                          .arg(validationLoss, 0, 'f', 4));
         } else {
             validationLabel_->setText(
                 QStringLiteral("Проверочный loss: недостаточно текста для проверки"));
@@ -996,12 +1069,19 @@ void MainWindow::startTraining() {
     });
 
     connect(trainingWorker_, &TrainingWorker::trainingFinished,
-            this, [this](int steps, double loss, double validationLoss) {
+            this, [this, trainUntilTarget, willUseGpu](
+                      int steps, double loss, double validationLoss,
+                      bool targetReached, bool usedGpu) {
         finishTraining();
         loadCurrentModel();
 
-        QString message = QStringLiteral(
-            "Обучение завершено.\nШагов: %1\nСглаженный loss: %2")
+        QString message = targetReached
+            ? QStringLiteral("Целевой уровень достигнут.\nПроверочный loss держался ниже порога 3 проверки подряд.")
+            : (trainUntilTarget
+                ? QStringLiteral("Обучение остановлено вручную до достижения порога.")
+                : QStringLiteral("Обучение завершено по числу шагов."));
+        message += QStringLiteral("\nУстройство: %1\nШагов: %2\nСглаженный loss: %3")
+            .arg(usedGpu ? QStringLiteral("GPU") : QStringLiteral("CPU"))
             .arg(steps).arg(loss, 0, 'f', 4);
         if (std::isfinite(validationLoss)) {
             message += QStringLiteral("\nПроверочный loss: %1")
@@ -1065,7 +1145,10 @@ void MainWindow::finishTraining() {
     stopButton_->setEnabled(false);
     if (powerProfileCombo_) powerProfileCombo_->setEnabled(true);
     if (cpuThreadsInput_) cpuThreadsInput_->setEnabled(true);
-    if (stepsInput_) stepsInput_->setEnabled(true);
+    if (untilTargetCheck_) untilTargetCheck_->setEnabled(true);
+    if (stepsInput_) stepsInput_->setEnabled(!untilTargetCheck_ || !untilTargetCheck_->isChecked());
+    if (targetLossInput_) targetLossInput_->setEnabled(untilTargetCheck_ && untilTargetCheck_->isChecked());
+    if (useGpuCheck_) useGpuCheck_->setEnabled(cudaDeviceAvailable());
 }
 
 void MainWindow::loadCurrentModel() {
