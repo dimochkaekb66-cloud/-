@@ -501,7 +501,10 @@ int runUpdater(const QString& repo, const QString& installDir,
         item.expectedHash = file.value(QStringLiteral("sha256")).toString().toLatin1().toLower();
         item.size = file.value(QStringLiteral("size")).toVariant().toLongLong();
 
-        if (!safeRelativePath(item.path) || item.expectedHash.size() != 64 ||
+        if (!safeRelativePath(item.path) ||
+            item.path == QStringLiteral("BRO_AI_Updater.exe") ||
+            item.path == QStringLiteral("BRO_AI_Updater.buildinfo") ||
+            item.expectedHash.size() != 64 ||
             item.size <= 0 || item.size > kMaxUpdateFileBytes) {
             QDir(stagingRoot).removeRecursively();
             showError(QStringLiteral("Манифест содержит небезопасный путь или размер файла."));
@@ -559,6 +562,13 @@ int runUpdater(const QString& repo, const QString& installDir,
             QDir(stagingRoot).removeRecursively();
             showError(error);
             return 16;
+        }
+
+        if (QFileInfo(stagedPath).size() != item.size) {
+            QDir(stagingRoot).removeRecursively();
+            showError(QStringLiteral("Размер файла %1 не совпал с манифестом.")
+                .arg(item.path));
+            return 17;
         }
 
         const QByteArray downloadedHash = sha256File(stagedPath, &error);
