@@ -150,6 +150,8 @@ jobs:
           Website training is HTTPS-only and uses only explicitly selected pages from the built-in allowlist.
           No page crawling, script execution, downloads, uploads or shell commands are enabled.
           "@ | Set-Content -Path "$package\README.txt" -Encoding UTF8
+          $updaterSourceHash = (Get-FileHash "$env:GITHUB_WORKSPACE\src\updater_main.cpp" -Algorithm SHA256).Hash.ToLowerInvariant()
+          Set-Content -Path "$package\BRO_AI_Updater.buildinfo" -Value $updaterSourceHash -NoNewline -Encoding ASCII
           Compress-Archive -Path "$package\*" -DestinationPath "$env:GITHUB_WORKSPACE\BRO_AI-Windows-x64.zip" -CompressionLevel Optimal
           Get-Item "$env:GITHUB_WORKSPACE\BRO_AI-Windows-x64.zip" | Format-List Name,Length,FullName
 
@@ -185,15 +187,15 @@ jobs:
 
               # The 0.10.0 release bootstraps the updater. Subsequent releases can
               # patch from a baseline that already contains BRO_AI_Updater.exe.
-              if (Test-Path "$oldDir\BRO_AI_Updater.exe") {
-                $oldUpdaterHash = (Get-FileHash "$oldDir\BRO_AI_Updater.exe" -Algorithm SHA256).Hash
-                $newUpdaterHash = (Get-FileHash "$env:GITHUB_WORKSPACE\package\BRO_AI_Updater.exe" -Algorithm SHA256).Hash
-                if ($oldUpdaterHash -eq $newUpdaterHash) {
+              if ((Test-Path "$oldDir\BRO_AI_Updater.exe") -and
+                  (Test-Path "$oldDir\BRO_AI_Updater.buildinfo") -and
+                  (Get-Content "$oldDir\BRO_AI_Updater.buildinfo" -Raw).Trim() -eq
+                  (Get-Content "$env:GITHUB_WORKSPACE\package\BRO_AI_Updater.buildinfo" -Raw).Trim()) {
                   $incremental = $true
                   $packageRoot = "$env:GITHUB_WORKSPACE\package"
                   foreach ($file in (Get-ChildItem $packageRoot -File -Recurse)) {
                     $relative = $file.FullName.Substring($packageRoot.Length + 1).Replace('\','/')
-                    if ($relative -eq 'BRO_AI_Updater.exe') { continue }
+                    if ($relative -eq 'BRO_AI_Updater.exe' -or $relative -eq 'BRO_AI_Updater.buildinfo') { continue }
                     $oldFile = Join-Path $oldDir ($relative.Replace('/','\'))
                     $newHash = (Get-FileHash $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
                     $oldHash = if (Test-Path $oldFile) { (Get-FileHash $oldFile -Algorithm SHA256).Hash.ToLowerInvariant() } else { '' }
