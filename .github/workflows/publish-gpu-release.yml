@@ -1,0 +1,117 @@
+name: Publish BRO AI experimental GPU release
+
+on:
+  push:
+    branches:
+      - bro-ai-0.11.0-gpu-loss-experiment
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: bro-ai-gpu-public-release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: windows-2022
+    timeout-minutes: 90
+    steps:
+      - name: Download successful GPU build artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: BRO_AI-Windows-x64-GPU-ZLUDA-Experimental
+          run-id: 50537781727
+          github-token: ${{ github.token }}
+          path: incoming
+
+      - name: Split archive into public-release-safe parts
+        shell: pwsh
+        run: |
+          $archive = Get-ChildItem 'incoming' -Filter 'BRO_AI-Windows-x64-GPU-ZLUDA-Experimental.zip' -File -Recurse | Select-Object -First 1
+          if (!$archive) { throw 'The successful GPU ZIP from run 22 was not found.' }
+
+          $releaseDir = Join-Path $env:GITHUB_WORKSPACE 'release-assets'
+          New-Item -ItemType Directory -Force -Path $releaseDir | Out-Null
+          $baseName = 'BRO_AI-Windows-x64-GPU-ZLUDA-Experimental.zip'
+          $partBytes = [int64](1500 * 1024 * 1024)
+          $input = [System.IO.File]::OpenRead($archive.FullName)
+          $partIndex = 1
+          $totalBytes = 0
+
+          try {
+            while ($input.Position -lt $input.Length) {
+              $partName = '{0}.part{1:D2}' -f $baseName, $partIndex
+              $partPath = Join-Path $releaseDir $partName
+              $output = [System.IO.File]::Create($partPath)
+              $buffer = New-Object byte[] (8 * 1024 * 1024)
+              $remaining = [Math]::Min($partBytes, $input.Length - $input.Position)
+              try {
+                while ($remaining -gt 0) {
+                  $wanted = [int][Math]::Min($buffer.Length, $remaining)
+                  $read = $input.Read($buffer, 0, $wanted)
+                  if ($read -le 0) { throw ('Unexpected end of source ZIP while creating ' + $partName) }
+                  $output.Write($buffer, 0, $read)
+                  $remaining -= $read
+                  $totalBytes += $read
+                }
+              } finally {
+                $output.Dispose()
+              }
+              Write-Host ('[PASS] Created {0} ({1} bytes)' -f $partName, (Get-Item $partPath).Length)
+              $partIndex++
+            }
+          } finally {
+            $input.Dispose()
+          }
+
+          if ($totalBytes -ne $archive.Length) { throw 'Split size mismatch.' }
+          if ($partIndex -ne 3) { throw ('Expected exactly two parts for the current archive, got ' + ($partIndex - 1)) }
+
+          $joinScript = @'
+@echo off
+setlocal
+set "ARCHIVE=BRO_AI-Windows-x64-GPU-ZLUDA-Experimental.zip"
+if exist "%ARCHIVE%" del "%ARCHIVE%"
+copy /b "BRO_AI-Windows-x64-GPU-ZLUDA-Experimental.zip.part01"+"BRO_AI-Windows-x64-GPU-ZLUDA-Experimental.zip.part02" "%ARCHIVE%" >nul
+if errorlevel 1 (
+  echo Failed to join the archive parts.
+  exit /b 1
+)
+echo Archive joined successfully: %ARCHIVE%
+echo Compare its SHA256 with SHA256.txt before extracting.
+pause
+'@
+          Set-Content -Path (Join-Path $releaseDir 'JOIN_PARTS.bat') -Value $joinScript -Encoding ASCII
+
+          $hash = (Get-FileHash $archive.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          Set-Content -Path (Join-Path $releaseDir 'SHA256.txt') -Value ($hash + '  ' + $baseName) -Encoding ASCII
+          Get-ChildItem $releaseDir | Select-Object Name,Length | Format-Table -AutoSize
+          Write-Host ('[PASS] Source ZIP SHA256: ' + $hash)
+
+      - name: Publish public prerelease
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.11.0-gpu-experimental
+          name: BRO AI 0.11.0 — Experimental AMD GPU (ZLUDA)
+          target_commitish: 786665672a150d80fea01350abaf21a6e5ba933a
+          prerelease: true
+          overwrite_files: true
+          body: |
+            Experimental AMD GPU package for BRO AI 0.11.0.
+
+            The original ZIP is split into two files because GitHub Release assets must each be smaller than 2 GiB.
+
+            1. Download both part01 and part02 files.
+            2. Keep JOIN_PARTS.bat in the same folder and double-click it.
+            3. Verify the resulting ZIP using the SHA256 value in SHA256.txt.
+            4. Extract the reconstructed ZIP.
+
+            This package uses CUDA-enabled LibTorch through the experimental ZLUDA route.
+            A successful CI build is not proof of GPU operation on every AMD GPU. The user's machine must pass BRO AI's runtime forward/backward/AdamW startup probe.
+          files: |
+            release-assets/*.part*
+            release-assets/JOIN_PARTS.bat
+            release-assets/SHA256.txt
