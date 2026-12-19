@@ -4,6 +4,7 @@
 #include <torch/nn/utils/clip_grad.h>
 #include <torch/optim.h>
 #include <torch/serialize.h>
+#include <torch/cuda.h>
 #include <ATen/Parallel.h>
 
 #include <algorithm>
@@ -50,7 +51,8 @@ torch::TensorOptions cpuLongOptions() {
 std::pair<torch::Tensor, torch::Tensor> makeBatch(
     const torch::Tensor& source,
     const std::vector<int64_t>& starts,
-    int64_t blockSize) {
+    int64_t blockSize,
+    const torch::Device& device) {
 
     const int64_t batchSize = static_cast<int64_t>(starts.size());
     const auto contiguousSource = source.contiguous();
@@ -70,6 +72,10 @@ std::pair<torch::Tensor, torch::Tensor> makeBatch(
 
     auto x = torch::tensor(xValues, cpuLongOptions()).view({batchSize, blockSize});
     auto y = torch::tensor(yValues, cpuLongOptions()).view({batchSize, blockSize});
+    if (device.is_cuda()) {
+        x = x.to(device);
+        y = y.to(device);
+    }
     return {x, y};
 }
 
@@ -107,7 +113,8 @@ double evaluateModel(
     const torch::Tensor& validationData,
     const std::vector<int64_t>& starts,
     int64_t blockSize,
-    int64_t batchSize) {
+    int64_t batchSize,
+    const torch::Device& device) {
 
     if (starts.empty()) {
         return std::numeric_limits<double>::quiet_NaN();
@@ -125,7 +132,7 @@ double evaluateModel(
             starts.begin() + static_cast<std::ptrdiff_t>(offset),
             starts.begin() + static_cast<std::ptrdiff_t>(end));
 
-        auto [x, y] = makeBatch(validationData, batchStarts, blockSize);
+        auto [x, y] = makeBatch(validationData, batchStarts, blockSize, device);
         const auto logits = model->forward(x);
         const auto loss = torch::nn::functional::cross_entropy(
             logits.reshape({-1, model->vocabularySize}),
@@ -406,13 +413,18 @@ TrainingResult trainModel(
         ? torch::Tensor()
         : torch::tensor(validationIds, cpuLongOptions());
 
+    const bool usedGpu = config.useGpu && torch::cuda::is_available();
+    const torch::Device device = usedGpu
+        ? torch::Device(torch::kCUDA)
+        : torch::Device(torch::kCPU);
+
     auto model = BROAI(
         static_cast<int64_t>(vocabulary.size()),
         config.blockSize,
         config.embedding,
         config.layers,
         config.heads);
-    model->to(torch::kCPU);
+    model->to(device);
 
     torch::optim::AdamW optimizer(
         model->parameters(),
@@ -435,19 +447,31 @@ TrainingResult trainModel(
         }
     }
 
+    if (config.trainUntilTargetLoss && validationStarts.empty()) {
+        throw std::invalid_argument(
+            "Для режима «до целевого loss» нужен достаточно большой TXT, "
+            "чтобы отделить проверочную выборку. Добавь больше текста или отключи этот режим.");
+    }
+
     double smoothedLoss = std::numeric_limits<double>::quiet_NaN();
     double validationLoss = std::numeric_limits<double>::quiet_NaN();
     int completed = 0;
+    int consecutiveTargetChecks = 0;
+    bool targetReached = false;
 
     model->train();
-    while (completed < steps && !stopRequested.load()) {
+    while ((config.trainUntilTargetLoss || completed < steps) &&
+           !stopRequested.load()) {
         const int64_t maximumStart =
             trainingData.size(0) - config.blockSize - 1;
         const auto starts = randomStarts(config.batchSize, maximumStart, random);
-        auto [x, y] = makeBatch(trainingData, starts, config.blockSize);
+        auto [x, y] = makeBatch(trainingData, starts, config.blockSize, device);
 
         const double currentRate =
-            scheduledLearningRate(completed, steps, kLearningRate);
+            scheduledLearningRate(
+                completed,
+                config.trainUntilTargetLoss ? std::numeric_limits<int>::max() : steps,
+                kLearningRate);
         for (auto& group : optimizer.param_groups()) {
             static_cast<torch::optim::AdamWOptions&>(group.options()).lr(currentRate);
         }
@@ -474,13 +498,30 @@ TrainingResult trainModel(
             : 0.9 * smoothedLoss + 0.1 * currentLoss;
 
         if (!validationStarts.empty() &&
-            (completed % 100 == 0 || completed == steps)) {
-            validationLoss = evaluateModel(model, validationData, validationStarts, config.blockSize, config.batchSize);
+            (completed % 100 == 0 || (!config.trainUntilTargetLoss && completed == steps))) {
+            validationLoss = evaluateModel(
+                model, validationData, validationStarts,
+                config.blockSize, config.batchSize, device);
             model->train();
+
+            if (config.trainUntilTargetLoss) {
+                if (std::isfinite(validationLoss) &&
+                    validationLoss <= config.targetValidationLoss) {
+                    ++consecutiveTargetChecks;
+                } else {
+                    consecutiveTargetChecks = 0;
+                }
+                targetReached = consecutiveTargetChecks >=
+                    std::max(1, config.validationPatience);
+            }
         }
 
+        const int progressTotal = config.trainUntilTargetLoss ? 0 : steps;
         if (progress && (completed % 5 == 0 || completed == 1 || completed == steps)) {
-            progress(completed, steps, smoothedLoss, validationLoss);
+            progress(completed, progressTotal, smoothedLoss, validationLoss);
+        }
+        if (targetReached) {
+            break;
         }
     }
 
@@ -489,11 +530,15 @@ TrainingResult trainModel(
             model, validationData, validationStarts, config.blockSize, config.batchSize);
     }
 
+    // Keep checkpoints portable: store weights on CPU regardless of the training device.
+    model->to(torch::kCPU);
     saveCheckpoint(
         checkpointPath, model, vocabulary, completed,
         smoothedLoss, validationLoss, config);
 
-    return TrainingResult{completed, smoothedLoss, validationLoss};
+    return TrainingResult{
+        completed, smoothedLoss, validationLoss, targetReached, usedGpu
+    };
 }
 
 std::shared_ptr<NativeModel> loadModel(const std::string& checkpointPath) {
@@ -615,6 +660,10 @@ int configureCpuThreads(int requestedThreads) {
         // PyTorch parallel workers may already have been initialized.
     }
     return selected;
+}
+
+bool cudaDeviceAvailable() {
+    return torch::cuda::is_available();
 }
 
 TrainingConfig trainingConfigForPreset(int profileId, int cpuThreads) {
