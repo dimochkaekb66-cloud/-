@@ -954,6 +954,9 @@ void MainWindow::startTraining() {
     addFilesButton_->setEnabled(false);
     startButton_->setEnabled(false);
     stopButton_->setEnabled(true);
+    if (powerProfileCombo_) powerProfileCombo_->setEnabled(false);
+    if (cpuThreadsInput_) cpuThreadsInput_->setEnabled(false);
+    if (stepsInput_) stepsInput_->setEnabled(false);
     stepProgress_->setRange(0, stepsInput_->value());
     stepProgress_->setValue(0);
     lossProgress_->setValue(1000);
@@ -1059,6 +1062,9 @@ void MainWindow::finishTraining() {
     addFilesButton_->setEnabled(true);
     startButton_->setEnabled(true);
     stopButton_->setEnabled(false);
+    if (powerProfileCombo_) powerProfileCombo_->setEnabled(true);
+    if (cpuThreadsInput_) cpuThreadsInput_->setEnabled(true);
+    if (stepsInput_) stepsInput_->setEnabled(true);
 }
 
 void MainWindow::loadCurrentModel() {
