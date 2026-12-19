@@ -27,14 +27,20 @@ jobs:
         run: |
           $registry = Get-Content 'config/web_sources.json' -Raw | ConvertFrom-Json
           if ($registry.schema_version -ne 1) { throw 'Unsupported web source registry schema.' }
-          if ($registry.web_reader_enabled -ne $false) { throw 'The web reader must remain disabled until implemented.' }
+          if ($registry.web_reader_enabled -ne $true) { throw 'The bounded web trainer must be enabled in this release.' }
           if (!$registry.security.https_only -or !$registry.security.allow_exact_hosts_only) {
             throw 'The web source registry must require HTTPS and exact host matching.'
           }
           if ($registry.security.allow_subdomains -or $registry.security.downloads_allowed -or
               $registry.security.uploads_allowed -or $registry.security.execute_page_scripts -or
-              $registry.security.execute_downloaded_files -or $registry.security.shell_commands_allowed) {
+              $registry.security.execute_downloaded_files -or $registry.security.shell_commands_allowed -or
+              $registry.security.follow_page_links) {
             throw 'A dangerous web capability is enabled in the source registry.'
+          }
+          if ($registry.security.max_pages_per_job -gt 10 -or
+              $registry.security.max_response_bytes_per_page -gt 2097152 -or
+              $registry.security.max_extracted_characters_per_job -gt 1000000) {
+            throw 'Web training limits exceed the approved safety caps.'
           }
           $seen = @{}
           foreach ($source in $registry.built_in_sources) {
@@ -116,8 +122,9 @@ jobs:
 
           Local data is stored in %LOCALAPPDATA%\BRO_AI.
           The native model checkpoint is bro_ai_cpp.pt.
-          The built-in web source catalog is in config\web_sources.json.
-          Web reading is not active in this version; training still uses TXT files only.
+          The built-in source catalog is embedded and also supplied in config\web_sources.json.
+          Website training is HTTPS-only and uses only explicitly selected pages from the built-in allowlist.
+          No page crawling, script execution, downloads, uploads or shell commands are enabled.
           "@ | Set-Content -Path "$package\README.txt" -Encoding UTF8
           Compress-Archive -Path "$package\*" -DestinationPath "$env:GITHUB_WORKSPACE\BRO_AI-Windows-x64.zip" -CompressionLevel Optimal
           Get-Item "$env:GITHUB_WORKSPACE\BRO_AI-Windows-x64.zip" | Format-List Name,Length,FullName
