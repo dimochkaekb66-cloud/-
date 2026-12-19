@@ -601,22 +601,6 @@ void MainWindow::startWebsiteTraining() {
         return;
     }
 
-    // The current trainer always initializes fresh weights. Warn before a web
-    // collection can replace an already trained checkpoint.
-    if (QFileInfo::exists(modelFilePath())) {
-        const auto answer = QMessageBox::warning(
-            this,
-            QStringLiteral("Текущая модель будет заменена"),
-            QStringLiteral("В текущей версии BRO AI каждое обучение создаёт модель с нуля. "
-                           "После сбора сайтов старые веса bro_ai_cpp.pt будут заменены.\n\n"
-                           "Продолжить?"),
-            QMessageBox::Yes | QMessageBox::No,
-            QMessageBox::No);
-        if (answer != QMessageBox::Yes) {
-            return;
-        }
-    }
-
     webStartButton_->setEnabled(false);
     webStopButton_->setEnabled(true);
     webProgress_->setRange(0, urls.size());
@@ -930,6 +914,20 @@ void MainWindow::startTraining() {
             this, QStringLiteral("BRO AI"),
             QStringLiteral("Сначала добавь TXT-файлы или собери текст на вкладке «Источники»."));
         return;
+    }
+
+    if (QFileInfo::exists(modelFilePath())) {
+        const auto answer = QMessageBox::warning(
+            this,
+            QStringLiteral("Текущая модель будет заменена"),
+            QStringLiteral("Каждый запуск обучения сейчас создаёт новые случайные веса, "
+                           "а не продолжает старое обучение. Существующая модель будет заменена "
+                           "после успешного сохранения нового чекпоинта.\n\nПродолжить?"),
+            QMessageBox::Yes | QMessageBox::No,
+            QMessageBox::No);
+        if (answer != QMessageBox::Yes) {
+            return;
+        }
     }
 
     const int selectedProfile = powerProfileCombo_ ? powerProfileCombo_->currentIndex() : 1;
