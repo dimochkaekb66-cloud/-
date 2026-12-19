@@ -82,6 +82,7 @@ MainWindow::MainWindow(QWidget* parent)
     tabs->setDocumentMode(true);
     tabs->addTab(createChatPage(), QStringLiteral("  Чат  "));
     tabs->addTab(createTrainingPage(), QStringLiteral("  Обучение  "));
+    tabs->addTab(createSourcesPage(), QStringLiteral("  Источники  "));
     setCentralWidget(tabs);
 
     setStyleSheet(R"(
@@ -137,8 +138,7 @@ MainWindow::MainWindow(QWidget* parent)
 
 MainWindow::~MainWindow() {
     if (trainingWorker_ && trainingWorker_->isRunning()) {
-        trainingWorker_->requestStop();
-        trainingWorker_->wait();
+        trainingWorker_->requestStop();        trainingWorker_->wait();
     }
 }
 
@@ -257,8 +257,7 @@ QWidget* MainWindow::createTrainingPage() {
     stepsRow->addWidget(stepsInput_);
     stepsRow->addStretch();
 
-    addFilesButton_ = new QPushButton(QStringLiteral("＋  Добавить TXT-файлы"), page);
-    addFilesButton_->setObjectName(QStringLiteral("subtleButton"));
+    addFilesButton_ = new QPushButton(QStringLiteral("＋  Добавить TXT-файлы"), page);    addFilesButton_->setObjectName(QStringLiteral("subtleButton"));
     connect(addFilesButton_, &QPushButton::clicked,
             this, &MainWindow::chooseTextFiles);
 
@@ -309,6 +308,119 @@ QWidget* MainWindow::createTrainingPage() {
     layout->addStretch();
     return page;
 }
+
+
+QWidget* MainWindow::createSourcesPage() {
+    auto* page = new QWidget(this);
+    auto* layout = new QVBoxLayout(page);
+    layout->setContentsMargins(26, 24, 26, 24);
+    layout->setSpacing(14);
+
+    auto* title = new QLabel(QStringLiteral("Базовые источники BRO AI"), page);
+    title->setObjectName(QStringLiteral("pageTitle"));
+    auto* subtitle = new QLabel(
+        QStringLiteral("Встроенный каталог разрешённых источников для будущего веб-модуля. "
+                       "Автоматическое чтение сайтов и обучение по ним пока не включены."),
+        page);
+    subtitle->setWordWrap(true);
+    subtitle->setObjectName(QStringLiteral("sectionHint"));
+
+    auto* list = new QTextBrowser(page);
+    list->setOpenLinks(false);
+    list->setOpenExternalLinks(false);
+    list->setFrameShape(QFrame::NoFrame);
+
+    const QString registryPath = QDir(QApplication::applicationDirPath()).filePath(
+        QStringLiteral("config/web_sources.json"));
+    QFile registry(registryPath);
+    QString html = QStringLiteral(
+        "<html><body style='background:#141f2e;color:#e7edf7;"
+        "font-family:Segoe UI,Arial;padding:8px;'>");
+
+    if (!registry.open(QIODevice::ReadOnly)) {
+        html += QStringLiteral(
+            "<p style='color:#e9b18f'>Не найден config/web_sources.json. "
+            "Проверь, что папка config находится рядом с BRO_AI.exe.</p>");
+    } else {
+        QJsonParseError parseError;
+        const QJsonDocument document = QJsonDocument::fromJson(registry.readAll(), &parseError);
+        if (parseError.error != QJsonParseError::NoError || !document.isObject()) {
+            html += QStringLiteral(
+                "<p style='color:#e9b18f'>Файл каталога источников содержит некорректный JSON.</p>");
+        } else {
+            const QJsonObject root = document.object();
+            const QJsonArray sources = root.value(QStringLiteral("built_in_sources")).toArray();
+
+            for (const auto& sourceValue : sources) {
+                if (!sourceValue.isObject()) {
+                    continue;
+                }
+                const QJsonObject source = sourceValue.toObject();
+                const QString name = source.value(QStringLiteral("name")).toString();
+                const QString host = source.value(QStringLiteral("host")).toString();
+                const QString category = source.value(QStringLiteral("category")).toString();
+                const QString purpose = source.value(QStringLiteral("purpose")).toString();
+                const QString url = source.value(QStringLiteral("url")).toString();
+                const QString reuseNote = source.value(QStringLiteral("reuse_note")).toString();
+
+                QString card = QStringLiteral(
+                    "<div style='background:#19263a;border:1px solid #293a52;"
+                    "border-radius:8px;padding:12px;margin:10px 0;'>"
+                    "<b style='color:#ffffff'>%1</b><br>"
+                    "<span style='color:#77cdb5'>%2</span>"
+                    "<span style='color:#93a4bd'> · %3</span><br>"
+                    "<span>%4</span><br>"
+                    "<small style='color:#91a1b8'>%5</small><br>"
+                    "<small style='color:#d2b58d'>Условия материалов: %6</small>"
+                    "</div>");
+                card = card.arg(name.toHtmlEscaped())
+                    .arg(host.toHtmlEscaped())
+                    .arg(category.toHtmlEscaped())
+                    .arg(purpose.toHtmlEscaped())
+                    .arg(url.toHtmlEscaped())
+                    .arg(reuseNote.toHtmlEscaped());
+                html += card;
+            }
+
+            const QJsonObject security = root.value(QStringLiteral("security")).toObject();
+            html += QStringLiteral(
+                "<h3 style='color:#ffffff'>Ограничения будущего веб-модуля</h3><ul>");
+            if (security.value(QStringLiteral("https_only")).toBool()) {
+                html += QStringLiteral("<li>Только HTTPS.</li>");
+            }
+            if (security.value(QStringLiteral("allow_exact_hosts_only")).toBool()) {
+                html += QStringLiteral("<li>Только точные разрешённые домены, без wildcard.</li>");
+            }
+            if (!security.value(QStringLiteral("allow_subdomains")).toBool(true)) {
+                html += QStringLiteral("<li>Субдомены автоматически не разрешаются.</li>");
+            }
+            if (!security.value(QStringLiteral("downloads_allowed")).toBool(true)) {
+                html += QStringLiteral("<li>Скачивание файлов запрещено.</li>");
+            }
+            if (!security.value(QStringLiteral("execute_downloaded_files")).toBool(true)) {
+                html += QStringLiteral("<li>Запуск скачанных файлов запрещён.</li>");
+            }
+            if (!security.value(QStringLiteral("shell_commands_allowed")).toBool(true)) {
+                html += QStringLiteral("<li>Команды Windows и shell запрещены.</li>");
+            }
+            if (security.value(QStringLiteral("treat_page_content_as_untrusted")).toBool()) {
+                html += QStringLiteral("<li>Текст страниц считается недоверенными данными, а не командами для BRO AI.</li>");
+            }
+            html += QStringLiteral("</ul><p style='color:#91a1b8'>"
+                "Это сохранённая политика проекта. Пока веб-модуль не реализован, "
+                "приложение не открывает и не загружает эти сайты автоматически.</p>");
+        }
+    }
+
+    html += QStringLiteral("</body></html>");
+    list->setHtml(html);
+
+    layout->addWidget(title);
+    layout->addWidget(subtitle);
+    layout->addWidget(list, 1);
+    return page;
+}
+
 
 QString MainWindow::dataDirectory() const {
     QString base = qEnvironmentVariable("LOCALAPPDATA");
@@ -397,8 +509,7 @@ void MainWindow::refreshChatList() {
 
 void MainWindow::renderChat() {
     if (!chatView_) {
-        return;
-    }
+        return;    }
 
     QString html = QStringLiteral(
         "<html><body style='background:#141f2e;color:#e7edf7;"
@@ -516,8 +627,7 @@ void MainWindow::chooseTextFiles() {
         documents.push_back(QString::fromUtf8(bytes));
     }
 
-    if (documents.isEmpty()) {
-        return;
+    if (documents.isEmpty()) {        return;
     }
 
     trainingText_ = documents.join(QStringLiteral("\n\n"));
