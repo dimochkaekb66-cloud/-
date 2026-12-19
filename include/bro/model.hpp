@@ -84,6 +84,10 @@ struct TrainingConfig {
     int64_t batchSize = kBatchSize;
     int cpuThreads = 12;
     int profileId = 1;
+    bool useGpu = true;
+    bool trainUntilTargetLoss = false;
+    double targetValidationLoss = 1.0;
+    int validationPatience = 3;
 };
 
 TrainingConfig trainingConfigForPreset(int profileId, int cpuThreads);
@@ -94,6 +98,8 @@ struct TrainingResult {
     int completedSteps = 0;
     double smoothedLoss = 0.0;
     double validationLoss = 0.0;
+    bool targetReached = false;
+    bool usedGpu = false;
 };
 
 using ProgressCallback = std::function<void(int, int, double, double)>;
@@ -117,5 +123,6 @@ QString generateText(
 
 int cpuThreadCount();
 int configureCpuThreads(int requestedThreads);
+bool cudaDeviceAvailable();
 
 } // namespace bro
