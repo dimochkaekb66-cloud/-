@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(BRO_AI VERSION 0.6.0 LANGUAGES CXX)
+project(BRO_AI VERSION 0.8.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -38,6 +38,13 @@ target_link_libraries(BRO_AI PRIVATE
     bro_core
     Qt6::Widgets
     Qt6::Network
+)
+
+add_custom_command(TARGET BRO_AI POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+        "${CMAKE_CURRENT_SOURCE_DIR}/config"
+        "$<TARGET_FILE_DIR:BRO_AI>/config"
+    COMMENT "Copying BRO AI configuration"
 )
 
 include(CTest)
