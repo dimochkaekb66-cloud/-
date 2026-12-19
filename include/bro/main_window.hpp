@@ -4,6 +4,7 @@
 #include "bro/web_training.hpp"
 
 #include <QMainWindow>
+#include "bro/model.hpp"
 #include <QThread>
 #include <QPair>
 #include <QString>
@@ -14,6 +15,7 @@
 
 class QLabel;
 class QCheckBox;
+class QComboBox;
 class QPlainTextEdit;
 class QLineEdit;
 class QListWidget;
@@ -34,6 +36,7 @@ public:
         QString trainingText,
         QString checkpointPath,
         int steps,
+        TrainingConfig config,
         QObject* parent = nullptr);
 
     void requestStop();
@@ -50,6 +53,7 @@ private:
     QString trainingText_;
     QString checkpointPath_;
     int steps_;
+    TrainingConfig config_;
     std::atomic_bool stopRequested_{false};
 };
 
@@ -89,6 +93,7 @@ private:
 
     void chooseTextFiles();
     void startTraining();
+    void updatePowerProfileInfo();
     void stopTraining();
     void finishTraining();
     void loadCurrentModel();
@@ -108,6 +113,7 @@ private:
     QVector<WebSourceRule> webSources_;
     QVector<QCheckBox*> webSourceChecks_;
     QNetworkAccessManager* network_ = nullptr;
+    QTabWidget* mainTabs_ = nullptr;
 
     QListWidget* chatList_ = nullptr;
     QTextBrowser* chatView_ = nullptr;
@@ -121,6 +127,9 @@ private:
     QProgressBar* lossProgress_ = nullptr;
     QLabel* lossLabel_ = nullptr;
     QLabel* validationLabel_ = nullptr;
+    QLabel* powerProfileInfoLabel_ = nullptr;
+    QComboBox* powerProfileCombo_ = nullptr;
+    QSpinBox* cpuThreadsInput_ = nullptr;
     QPushButton* addFilesButton_ = nullptr;
     QPushButton* startButton_ = nullptr;
     QPushButton* stopButton_ = nullptr;
