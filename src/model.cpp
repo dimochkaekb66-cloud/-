@@ -107,7 +107,8 @@ double evaluateModel(
     BROAI& model,
     const torch::Tensor& validationData,
     const std::vector<int64_t>& starts,
-    int64_t blockSize) {
+    int64_t blockSize,
+    int64_t batchSize) {
 
     if (starts.empty()) {
         return std::numeric_limits<double>::quiet_NaN();
