@@ -62,11 +62,11 @@ The first run may take longer while pages are fetched. A stop request takes effe
 
 ## Important limitations
 
-This is an experimental next-codepoint language model, not a ChatGPT replacement. It may generate incoherent text, especially with small datasets. The current build uses CPU LibTorch. It does not use a discrete GPU for acceleration.
+This is an experimental next-codepoint language model, not a ChatGPT replacement. It may generate incoherent text, especially with small datasets. The standard Windows release uses CPU LibTorch. A separate experimental GPU package uses CUDA-enabled LibTorch through ZLUDA and is intended for compatible AMD hardware; see the GPU section below.
 
 The old Python checkpoint `bro_ai.pt` is separate and is not converted automatically. The native C++ model is stored in `%LOCALAPPDATA%\\BRO_AI\\bro_ai_cpp.pt`; the checkpoint records its architecture and vocabulary. Each new training run starts with fresh random weights rather than fine-tuning the previous model, and BRO AI asks before replacing an existing native checkpoint.
 
-## Training power profiles 0.10.0
+## Training power profiles 0.11.0
 
 The training tab exposes four CPU profiles:
 - Economy: 4 Transformer layers, embedding 192, context 192, batch 4.
@@ -76,7 +76,21 @@ The training tab exposes four CPU profiles:
 
 CPU thread count is selectable up to the number of logical processors detected. The app warns before starting a profile whose recommended RAM is above the detected physical RAM. More compute does not guarantee better language quality; data quality and training steps remain essential. The checkpoint stores the chosen architecture, so generation uses the same context length after reloading.
 
-AMD RX 9060 XT is supported by AMD's current ROCm/PyTorch Windows compatibility matrix, but AMD documents no machine-learning training support on Windows in ROCm 7.2.1. Therefore this Windows build reports CPU-only training rather than pretending to use the GPU. GPU training requires a separate compatible backend/build; Linux ROCm is the next option to evaluate.
+The **Учиться до целевого числа ошибок** mode removes the fixed step limit. It evaluates top-1 next-codepoint predictions on a held-out validation sample and stops only after the configured maximum error count is met on three consecutive checks (checks occur every 100 training steps). The default is one incorrect character prediction. This is a strict target and may never be reached on a large or varied corpus; training can always be stopped manually. This count is not the same as cross-entropy loss and is not a count of misspelled words or incorrect answers to questions.
+
+## Experimental AMD GPU build
+
+The normal Windows package remains CPU-only. An additional experimental workflow builds BRO AI against CUDA-enabled LibTorch 2.3.0+cu118, which can be exposed to the AMD Radeon RX 9060 XT through the community ZLUDA + HIP compatibility stack.
+
+The referenced Windows compatibility project currently identifies the RX 9060 XT (gfx1200) as its validated reference and records a stack of ZLUDA v6-preview.69, AMD HIP SDK 6.4, and LibTorch 2.3.0+cu118. This is not official AMD ROCm training support and does not guarantee that every model operation works. BRO AI runs a small real forward/backward/AdamW test before enabling the GPU checkbox; if that test fails, the app leaves GPU mode disabled. The GPU package is experimental and must be launched through the ZLUDA runner.
+
+Setup overview for the experimental package:
+1. Install a current AMD graphics driver and AMD HIP SDK 6.4 with HIP libraries.
+2. Follow the install instructions in [CUDA-for-AMD-Windows](https://github.com/Speedstu/CUDA-for-AMD-Windows), using its installer with -SkipLibTorch because this BRO AI package already contains CUDA LibTorch.
+3. Extract the separate GPU ZIP. Run BRO_AI.exe through scripts/run-zluda.ps1 from the CUDA-for-AMD-Windows folder, passing the full path to BRO_AI.exe.
+4. In BRO AI, confirm that the training tab reports a tested CUDA-compatible GPU and select **Использовать GPU**. During training, the device label must say GPU; otherwise the run is using CPU.
+
+A successful GPU detection check alone is not proof of correct computations. The app's startup probe exercises the same major LibTorch operations used by training, but the actual Chekhov corpus run still needs to be validated on the user's machine. ZLUDA is incomplete; keep the CPU package as a fallback. The Windows compatibility project documents unsupported CUDA features and asks users to report numerical or runtime failures.
 
 ## Differential updates
 
