@@ -71,9 +71,12 @@ QToolTip {
     background: #18263b; color: #eff5ff;
     border: 1px solid #385477; padding: 6px;
 }
+QLabel#pageTitle { color: #f5f8ff; font-size: 19pt; font-weight: 750; }
 QLabel#brand { color: #f5f8ff; font-size: 23pt; font-weight: 800; }
 QLabel#brandSub { color: #7487a5; font-size: 8pt; font-weight: 700; }
 QLabel#sectionHint, QLabel#muted { color: #8d9bb2; }
+QLabel#sectionTitle { color: #f5f8ff; font-size: 12pt; font-weight: 700; }
+QLabel#statusPill[offline="true"] { background: #302719; color: #f5c46b; border-color: #5e4825; }
 QLabel#statusPill {
     background: #172b36; color: #77e0bb;
     border: 1px solid #245244; border-radius: 10px;
