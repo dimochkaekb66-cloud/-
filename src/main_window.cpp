@@ -94,13 +94,17 @@ void TrainingWorker::run() {
             checkpointPath_.toStdString(),
             steps_,
             config_,
-            [this](int step, int total, double loss, double validationLoss) {
-                emit progressChanged(step, total, loss, validationLoss);
+            [this](int step, int total, double loss, double validationLoss,
+                   int64_t validationErrors, int64_t validationTokens) {
+                emit progressChanged(
+                    step, total, loss, validationLoss,
+                    validationErrors, validationTokens);
             },
             stopRequested_);
 
         emit trainingFinished(
             result.completedSteps, result.smoothedLoss, result.validationLoss,
+            result.validationErrors, result.validationTokens,
             result.targetReached, result.usedGpu);
     } catch (const std::exception& exception) {
         emit trainingFailed(QString::fromUtf8(exception.what()));
@@ -350,21 +354,20 @@ QWidget* MainWindow::createTrainingPage() {
     auto* stopModeRow = new QHBoxLayout();
     untilTargetCheck_ = new QCheckBox(
         QStringLiteral("Учиться до целевого loss (без лимита шагов)"), page);
-    targetLossInput_ = new QDoubleSpinBox(page);
-    targetLossInput_->setRange(0.1, 5.0);
-    targetLossInput_->setSingleStep(0.1);
-    targetLossInput_->setDecimals(2);
-    targetLossInput_->setValue(1.0);
-    targetLossInput_->setEnabled(false);
-    targetLossInput_->setToolTip(
-        QStringLiteral("Порог проверочного cross-entropy loss. Это не число неправильных ответов."));
+    targetErrorsInput_ = new QSpinBox(page);
+    targetErrorsInput_->setRange(0, 1000000);
+    targetErrorsInput_->setSingleStep(1);
+    targetErrorsInput_->setValue(1);
+    targetErrorsInput_->setEnabled(false);
+    targetErrorsInput_->setToolTip(
+        QStringLiteral("Максимум неверных предсказаний следующего символа на проверочной выборке."));
     stopModeRow->addWidget(untilTargetCheck_);
     stopModeRow->addStretch();
-    stopModeRow->addWidget(new QLabel(QStringLiteral("Целевой loss:"), page));
-    stopModeRow->addWidget(targetLossInput_);
+    stopModeRow->addWidget(new QLabel(QStringLiteral("Макс. ошибок:"), page));
+    stopModeRow->addWidget(targetErrorsInput_);
     connect(untilTargetCheck_, &QCheckBox::toggled, this, [this](bool enabled) {
         if (stepsInput_) stepsInput_->setEnabled(!enabled);
-        if (targetLossInput_) targetLossInput_->setEnabled(enabled);
+        if (targetErrorsInput_) targetErrorsInput_->setEnabled(enabled);
     });
 
     addFilesButton_ = new QPushButton(QStringLiteral("＋  Добавить TXT-файлы"), page);    addFilesButton_->setObjectName(QStringLiteral("subtleButton"));
@@ -1006,7 +1009,7 @@ void MainWindow::startTraining() {
     if (cpuThreadsInput_) cpuThreadsInput_->setEnabled(false);
     if (stepsInput_) stepsInput_->setEnabled(false);
     if (untilTargetCheck_) untilTargetCheck_->setEnabled(false);
-    if (targetLossInput_) targetLossInput_->setEnabled(false);
+    if (targetErrorsInput_) targetErrorsInput_->setEnabled(false);
     if (useGpuCheck_) useGpuCheck_->setEnabled(false);
     const bool trainUntilTarget = untilTargetCheck_ && untilTargetCheck_->isChecked();
     if (trainUntilTarget) {
@@ -1024,8 +1027,9 @@ void MainWindow::startTraining() {
         powerProfileCombo_ ? powerProfileCombo_->currentIndex() : 1,
         cpuThreadsInput_ ? cpuThreadsInput_->value() : cpuThreadCount());
     trainingConfig.useGpu = useGpuCheck_ && useGpuCheck_->isChecked();
-    trainingConfig.trainUntilTargetLoss = trainUntilTarget;
-    trainingConfig.targetValidationLoss = targetLossInput_ ? targetLossInput_->value() : 1.0;
+    trainingConfig.trainUntilMaxErrors = trainUntilTarget;
+    trainingConfig.targetMaxValidationErrors =
+        targetErrorsInput_ ? targetErrorsInput_->value() : 1;
     trainingConfig.validationPatience = 3;
     const bool willUseGpu = trainingConfig.useGpu && cudaDeviceAvailable();
 
@@ -1037,7 +1041,9 @@ void MainWindow::startTraining() {
         this);
 
     connect(trainingWorker_, &TrainingWorker::progressChanged,
-            this, [this, willUseGpu, trainUntilTarget](int step, int total, double loss, double validationLoss) {
+            this, [this, willUseGpu, trainUntilTarget](
+                      int step, int total, double loss, double validationLoss,
+                      qint64 validationErrors, qint64 validationTokens) {
         if (total > 0) {
             stepProgress_->setRange(0, total);
             stepProgress_->setValue(step);
@@ -1058,22 +1064,28 @@ void MainWindow::startTraining() {
             QStringLiteral("Сглаженный loss: %1").arg(loss, 0, 'f', 4));
 
         if (std::isfinite(validationLoss)) {
+            const QString metricText = validationTokens > 0
+                ? QStringLiteral("Ошибок: %1 из %2 предсказаний")
+                      .arg(validationErrors).arg(validationTokens)
+                : QStringLiteral("Ошибки: проверка ещё не проводилась");
             validationLabel_->setText(
-                trainUntilTarget
-                    ? QStringLiteral("Проверочный loss: %1 · цель ≤ %2 (3 проверки подряд)")
-                          .arg(validationLoss, 0, 'f', 4)
-                          .arg(targetLossInput_->value(), 0, 'f', 2)
-                    : QStringLiteral("Проверочный loss: %1 (отложенная часть TXT)")
-                          .arg(validationLoss, 0, 'f', 4));
+                QStringLiteral("Проверочный loss: %1 · %2%3")
+                    .arg(validationLoss, 0, 'f', 4)
+                    .arg(metricText)
+                    .arg(trainUntilTarget
+                        ? QStringLiteral(" · цель ≤ %1 (3 проверки подряд)")
+                              .arg(targetErrorsInput_->value())
+                        : QString()));
         } else {
             validationLabel_->setText(
-                QStringLiteral("Проверочный loss: недостаточно текста для проверки"));
+                QStringLiteral("Проверка ошибок: недостаточно текста для проверки"));
         }
     });
 
     connect(trainingWorker_, &TrainingWorker::trainingFinished,
             this, [this, trainUntilTarget, willUseGpu](
                       int steps, double loss, double validationLoss,
+                      qint64 validationErrors, qint64 validationTokens,
                       bool targetReached, bool usedGpu) {
         finishTraining();
         loadCurrentModel();
@@ -1083,9 +1095,12 @@ void MainWindow::startTraining() {
             : (trainUntilTarget
                 ? QStringLiteral("Обучение остановлено вручную до достижения порога.")
                 : QStringLiteral("Обучение завершено по числу шагов."));
-        message += QStringLiteral("\nУстройство: %1\nШагов: %2\nСглаженный loss: %3")
+        message += QStringLiteral(
+            "\nУстройство: %1\nШагов: %2\nСглаженный loss: %3"
+            "\nОшибок на проверке: %4 из %5")
             .arg(usedGpu ? QStringLiteral("GPU") : QStringLiteral("CPU"))
-            .arg(steps).arg(loss, 0, 'f', 4);
+            .arg(steps).arg(loss, 0, 'f', 4)
+            .arg(validationErrors).arg(validationTokens);
         if (std::isfinite(validationLoss)) {
             message += QStringLiteral("\nПроверочный loss: %1")
                 .arg(validationLoss, 0, 'f', 4);
@@ -1150,7 +1165,7 @@ void MainWindow::finishTraining() {
     if (cpuThreadsInput_) cpuThreadsInput_->setEnabled(true);
     if (untilTargetCheck_) untilTargetCheck_->setEnabled(true);
     if (stepsInput_) stepsInput_->setEnabled(!untilTargetCheck_ || !untilTargetCheck_->isChecked());
-    if (targetLossInput_) targetLossInput_->setEnabled(untilTargetCheck_ && untilTargetCheck_->isChecked());
+    if (targetErrorsInput_) targetErrorsInput_->setEnabled(untilTargetCheck_ && untilTargetCheck_->isChecked());
     if (useGpuCheck_) useGpuCheck_->setEnabled(cudaDeviceAvailable());
 }
 
