@@ -21,7 +21,6 @@ class QListWidget;
 class QProgressBar;
 class QPushButton;
 class QSpinBox;
-class QDoubleSpinBox;
 class QTabWidget;
 class QTextBrowser;
 class QNetworkAccessManager;
