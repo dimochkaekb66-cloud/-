@@ -1,0 +1,110 @@
+name: Experimental AMD GPU build (ZLUDA)
+
+on:
+  push:
+    branches:
+      - bro-ai-0.11.0-gpu-loss-experiment
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bro-ai-gpu-experimental
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 180
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.3'
+          host: windows
+          target: desktop
+          arch: win64_msvc2022_64
+          setup-python: 'false'
+          cache: true
+
+      - name: Download CUDA-enabled LibTorch 2.3.0
+        shell: pwsh
+        run: |
+          $downloadDir = "$env:GITHUB_WORKSPACE\libtorch-download"
+          New-Item -ItemType Directory -Force -Path $downloadDir | Out-Null
+          curl.exe -L --fail --retry 5 --retry-delay 3 "https://download.pytorch.org/libtorch/cu118/libtorch-win-shared-with-deps-2.3.0%2Bcu118.zip" -o "$downloadDir\libtorch-cu118.zip"
+          Expand-Archive -Path "$downloadDir\libtorch-cu118.zip" -DestinationPath "$env:GITHUB_WORKSPACE" -Force
+          "LIBTORCH_ROOT=$env:GITHUB_WORKSPACE\libtorch" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          if (!(Test-Path "$env:GITHUB_WORKSPACE\libtorch\share\cmake\Torch\TorchConfig.cmake")) {
+            throw "CUDA LibTorch CMake package was not found."
+          }
+
+      - name: Configure C++ application
+        shell: pwsh
+        run: |
+          $prefix = "$env:LIBTORCH_ROOT;$env:QT_ROOT_DIR"
+          cmake -S . -B build -A x64 -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON "-DCMAKE_PREFIX_PATH=$prefix"
+
+      - name: Compile CUDA-enabled application
+        run: cmake --build build --config Release --parallel 2
+
+      - name: Run CPU-safe tests against CUDA LibTorch
+        shell: pwsh
+        run: |
+          $env:PATH = "$env:LIBTORCH_ROOT\lib;$env:QT_ROOT_DIR\bin;$env:PATH"
+          ctest --test-dir build -C Release --output-on-failure
+
+      - name: Package experimental GPU build
+        shell: pwsh
+        run: |
+          $package = "$env:GITHUB_WORKSPACE\package-gpu"
+          New-Item -ItemType Directory -Force -Path $package | Out-Null
+          $exe = "$env:GITHUB_WORKSPACE\build\Release\BRO_AI.exe"
+          $updaterExe = "$env:GITHUB_WORKSPACE\build\Release\BRO_AI_Updater.exe"
+          if (!(Test-Path $exe) -or !(Test-Path $updaterExe)) {
+            throw "BRO AI executables were not created."
+          }
+          Copy-Item $exe -Destination $package
+          Copy-Item $updaterExe -Destination $package
+          Copy-Item "$env:LIBTORCH_ROOT\lib\*.dll" -Destination $package
+          $config = "$env:GITHUB_WORKSPACE\build\Release\config"
+          if (!(Test-Path "$config\web_sources.json")) {
+            throw "BRO AI source registry was not packaged by CMake."
+          }
+          Copy-Item $config -Destination $package -Recurse -Force
+          & "$env:QT_ROOT_DIR\bin\windeployqt.exe" --release --compiler-runtime --dir $package "$package\BRO_AI.exe"
+          & "$env:QT_ROOT_DIR\bin\windeployqt.exe" --release --compiler-runtime --dir $package "$package\BRO_AI_Updater.exe"
+          @"
+          BRO AI 0.11.0 — Experimental AMD GPU package
+
+          This build uses CUDA-enabled LibTorch 2.3.0+cu118.
+          It does NOT contain the AMD/ZLUDA compatibility runtime.
+
+          For an RX 9060 XT / gfx1200 system:
+          1. Install a current AMD graphics driver and AMD HIP SDK 6.4 with HIP libraries.
+          2. Follow https://github.com/Speedstu/CUDA-for-AMD-Windows
+             and run scripts/install.ps1 with -SkipLibTorch.
+          3. Extract this BRO AI package.
+          4. In PowerShell, from the CUDA-for-AMD-Windows folder, run:
+             .\scripts\run-zluda.ps1 -Program "C:\path\to\BRO_AI.exe"
+          5. Confirm the BRO AI training page reports a tested CUDA-compatible GPU.
+             The app runs a forward/backward/AdamW startup probe before enabling GPU mode.
+
+          This is experimental and workload-specific. If the startup probe fails,
+          use the standard CPU package. A successful CI build is not a hardware test.
+          Local data remains under %LOCALAPPDATA%\BRO_AI.
+          "@ | Set-Content -Path "$package\GPU_EXPERIMENTAL_README.txt" -Encoding UTF8
+          Compress-Archive -Path "$package\*" -DestinationPath "$env:GITHUB_WORKSPACE\BRO_AI-Windows-x64-GPU-ZLUDA-Experimental.zip" -CompressionLevel Optimal
+          Get-Item "$env:GITHUB_WORKSPACE\BRO_AI-Windows-x64-GPU-ZLUDA-Experimental.zip" | Format-List Name,Length
+
+      - name: Upload experimental GPU package
+        uses: actions/upload-artifact@v4
+        with:
+          name: BRO_AI-Windows-x64-GPU-ZLUDA-Experimental
+          path: BRO_AI-Windows-x64-GPU-ZLUDA-Experimental.zip
+          if-no-files-found: error
+          compression-level: 0
