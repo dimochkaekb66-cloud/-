@@ -55,6 +55,10 @@ int main(int argc, char* argv[]) {
                false, "path outside allowlisted prefix must be rejected") ||
         !check(QStringLiteral("https://docs.python.org:8443/3/tutorial/"), *python,
                false, "nonstandard port must be rejected") ||
+        !check(QStringLiteral("https://docs.python.org/3/tutorial/?token=abc"), *python,
+               false, "query parameters must be rejected") ||
+        !check(QStringLiteral("https://docs.python.org/3/%2e%2e/blog"), *python,
+               false, "encoded path traversal must be rejected") ||
         !check(QStringLiteral("https://user:pass@docs.python.org/3/tutorial/"), *python,
                false, "embedded credentials must be rejected")) {
         return 3;
