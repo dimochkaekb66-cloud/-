@@ -35,7 +35,7 @@ int main(int argc, char* argv[]) {
         checkpoint.toStdString(),
         8,
         config,
-        [&progressUpdates](int, int, double, double) {
+        [&progressUpdates](int, int, double, double, int64_t, int64_t) {
             ++progressUpdates;
         },
         stopRequested);
@@ -44,6 +44,35 @@ int main(int argc, char* argv[]) {
         !QFile::exists(checkpoint) || !std::isfinite(result.smoothedLoss)) {
         std::cerr << "Training or checkpoint smoke test failed\n";
         return 2;
+    }
+
+    auto targetConfig = bro::trainingConfigForPreset(0, 4);
+    targetConfig.blockSize = 64;
+    targetConfig.embedding = 128;
+    targetConfig.layers = 2;
+    targetConfig.heads = 4;
+    targetConfig.batchSize = 4;
+    targetConfig.useGpu = false;
+    targetConfig.trainUntilMaxErrors = true;
+    targetConfig.targetMaxValidationErrors = 1000000;
+    targetConfig.validationPatience = 3;
+
+    const QString targetCheckpoint =
+        QDir(temporary.path()).filePath(QStringLiteral("target_test.pt"));
+    const auto targetResult = bro::trainModel(
+        text,
+        targetCheckpoint.toStdString(),
+        8,
+        targetConfig,
+        [](int, int, double, double, int64_t, int64_t) {},
+        stopRequested);
+
+    if (!targetResult.targetReached || targetResult.completedSteps != 300 ||
+        targetResult.usedGpu || !std::isfinite(targetResult.validationLoss) ||
+        targetResult.validationTokens <= 0 ||
+        targetResult.validationErrors > targetConfig.targetMaxValidationErrors) {
+        std::cerr << "Train-until-validation-errors smoke test failed\n";
+        return 6;
     }
 
     const auto model = bro::loadModel(checkpoint.toStdString());
@@ -72,5 +101,8 @@ int main(int argc, char* argv[]) {
     std::cout << "Native C++ LibTorch smoke test passed\n";
     std::cout << "Steps: " << result.completedSteps
               << ", loss: " << result.smoothedLoss << '\n';
+    std::cout << "Target-error stop test: " << targetResult.completedSteps
+              << " steps, " << targetResult.validationErrors << '/'
+              << targetResult.validationTokens << " validation errors\n";
     return 0;
 }
