@@ -123,12 +123,12 @@ jobs:
             throw "Unexpected Ninja version: $installedVersion"
           }
           Write-Host "[PASS] Ninja $installedVersion"
-      - name: Download CUDA-enabled LibTorch 2.3.0
+      - name: Download CUDA-enabled LibTorch 2.4.0
         shell: pwsh
         run: |
           $downloadDir = "$env:GITHUB_WORKSPACE\libtorch-download"
           New-Item -ItemType Directory -Force -Path $downloadDir | Out-Null
-          curl.exe -L --fail --retry 5 --retry-delay 3 "https://download.pytorch.org/libtorch/cu118/libtorch-win-shared-with-deps-2.3.0%2Bcu118.zip" -o "$downloadDir\libtorch-cu118.zip"
+          curl.exe -L --fail --retry 5 --retry-delay 3 "https://download.pytorch.org/libtorch/cu118/libtorch-win-shared-with-deps-2.4.0%2Bcu118.zip" -o "$downloadDir\libtorch-cu118.zip"
           Expand-Archive -Path "$downloadDir\libtorch-cu118.zip" -DestinationPath "$env:GITHUB_WORKSPACE" -Force
           "LIBTORCH_ROOT=$env:GITHUB_WORKSPACE\libtorch" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           if (!(Test-Path "$env:GITHUB_WORKSPACE\libtorch\share\cmake\Torch\TorchConfig.cmake")) {
@@ -184,7 +184,7 @@ jobs:
           @"
           BRO AI 0.11.0 — Experimental AMD GPU package
 
-          This build uses CUDA-enabled LibTorch 2.3.0+cu118.
+          This build uses CUDA-enabled LibTorch 2.4.0+cu118.
           It does NOT contain the AMD/ZLUDA compatibility runtime.
 
           For an RX 9060 XT / gfx1200 system:
