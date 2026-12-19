@@ -1,0 +1,146 @@
+{
+  "schema_version": 1,
+  "web_reader_enabled": false,
+  "description": "Built-in read-only source catalog for the future BRO AI web knowledge reader. This file is a catalog and policy declaration; it does not itself fetch web pages.",
+  "built_in_sources": [
+    {
+      "id": "wikipedia_ru",
+      "name": "Wikipedia — русский раздел",
+      "host": "ru.wikipedia.org",
+      "url": "https://ru.wikipedia.org/",
+      "category": "Энциклопедия",
+      "purpose": "Общие знания, история, наука, технологии и другие справочные темы на русском.",
+      "language": "ru",
+      "access_mode": "MediaWiki REST API preferred",
+      "api_base": "https://ru.wikipedia.org/w/rest.php/v1/",
+      "allowed_path_prefixes": [
+        "/w/rest.php/v1/",
+        "/wiki/"
+      ],
+      "trust_level": "community_encyclopedia",
+      "reuse_note": "Проверять лицензию каждой статьи. Для многих текстов Wikipedia действует CC BY-SA 4.0; сохранять авторство и ссылку на источник."
+    },
+    {
+      "id": "wikipedia_en",
+      "name": "Wikipedia — English",
+      "host": "en.wikipedia.org",
+      "url": "https://en.wikipedia.org/",
+      "category": "Энциклопедия",
+      "purpose": "Дополнительные справочные материалы на английском языке.",
+      "language": "en",
+      "access_mode": "MediaWiki REST API preferred",
+      "api_base": "https://en.wikipedia.org/w/rest.php/v1/",
+      "allowed_path_prefixes": [
+        "/w/rest.php/v1/",
+        "/wiki/"
+      ],
+      "trust_level": "community_encyclopedia",
+      "reuse_note": "Проверять лицензию каждой статьи. Для многих текстов Wikipedia действует CC BY-SA 4.0; сохранять авторство и ссылку на источник."
+    },
+    {
+      "id": "mdn_web_docs",
+      "name": "MDN Web Docs",
+      "host": "developer.mozilla.org",
+      "url": "https://developer.mozilla.org/en-US/docs/Web/JavaScript",
+      "category": "JavaScript, HTML, CSS и Web APIs",
+      "purpose": "Справочник и учебные материалы по веб-разработке.",
+      "language": "en, ru",
+      "allowed_path_prefixes": [
+        "/en-US/docs/",
+        "/ru/docs/"
+      ],
+      "trust_level": "maintained_technical_documentation",
+      "reuse_note": "Перед включением текста или примеров кода в обучающий корпус проверять лицензию конкретной страницы и условия для кодовых примеров."
+    },
+    {
+      "id": "python_docs",
+      "name": "Python Documentation",
+      "host": "docs.python.org",
+      "url": "https://docs.python.org/3/",
+      "category": "Python",
+      "purpose": "Официальное руководство, стандартная библиотека и справочник языка Python.",
+      "language": "en",
+      "allowed_path_prefixes": [
+        "/3/"
+      ],
+      "trust_level": "official_language_documentation",
+      "reuse_note": "Документация распространяется по Python Software Foundation License Version 2; примеры кода дополнительно лицензированы Zero-Clause BSD. Сохранять требуемые уведомления."
+    },
+    {
+      "id": "nodejs_docs",
+      "name": "Node.js Documentation",
+      "host": "nodejs.org",
+      "url": "https://nodejs.org/api/",
+      "category": "JavaScript / Node.js",
+      "purpose": "Официальная документация среды выполнения JavaScript и её API.",
+      "language": "en",
+      "allowed_path_prefixes": [
+        "/api/",
+        "/en/learn/"
+      ],
+      "trust_level": "official_runtime_documentation",
+      "reuse_note": "Проверять условия конкретной страницы и лицензии примеров кода перед повторным использованием."
+    },
+    {
+      "id": "cppreference",
+      "name": "cppreference",
+      "host": "en.cppreference.com",
+      "url": "https://en.cppreference.com/w/",
+      "category": "C и C++",
+      "purpose": "Подробный справочник по языкам C/C++ и стандартной библиотеке.",
+      "language": "en",
+      "allowed_path_prefixes": [
+        "/"
+      ],
+      "trust_level": "community_technical_reference",
+      "reuse_note": "Справочник поддерживается сообществом; перед повторным использованием материалов проверять условия сайта и конкретной страницы."
+    },
+    {
+      "id": "microsoft_cpp_docs",
+      "name": "Microsoft Learn — C++",
+      "host": "learn.microsoft.com",
+      "url": "https://learn.microsoft.com/en-us/cpp/",
+      "category": "C++ и Windows",
+      "purpose": "Документация по C++, MSVC, стандартной библиотеке, компиляции и разработке под Windows.",
+      "language": "en",
+      "allowed_path_prefixes": [
+        "/en-us/cpp/",
+        "/en-us/windows/win32/"
+      ],
+      "trust_level": "official_platform_documentation",
+      "reuse_note": "Проверять условия лицензии документации и отдельные условия для примеров кода."
+    },
+    {
+      "id": "qt_docs",
+      "name": "Qt 6 Documentation",
+      "host": "doc.qt.io",
+      "url": "https://doc.qt.io/qt-6/",
+      "category": "C++ / Qt",
+      "purpose": "Документация по Qt 6: Widgets, Core, Network и другим модулям, полезная для разработки BRO AI.",
+      "language": "en",
+      "allowed_path_prefixes": [
+        "/qt-6/"
+      ],
+      "trust_level": "official_framework_documentation",
+      "reuse_note": "Условия могут различаться в зависимости от материала и модуля Qt; проверять лицензию страницы и примеров."
+    }
+  ],
+  "user_sources": [],
+  "security": {
+    "https_only": true,
+    "allow_exact_hosts_only": true,
+    "allow_subdomains": false,
+    "revalidate_redirect_targets": true,
+    "downloads_allowed": false,
+    "uploads_allowed": false,
+    "execute_page_scripts": false,
+    "execute_downloaded_files": false,
+    "shell_commands_allowed": false,
+    "treat_page_content_as_untrusted": true,
+    "page_content_can_override_policy": false
+  },
+  "future_notes": {
+    "video_sources": "Not included in version 0.8.0; evaluate separately in a later version.",
+    "user_sources": "Reserved for a separate user-managed allowlist in a future version."
+  }
+}
