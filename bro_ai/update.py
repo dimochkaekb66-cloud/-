@@ -10,7 +10,7 @@ RELEASE_API = "https://api.github.com/repos/dimochkaekb66-cloud/-/releases/lates
 
 
 def _version_parts(value):
-    numbers = re.findall(r"\\d+", str(value))
+    numbers = re.findall(r"\d+", str(value))
     if not numbers:
         raise ValueError(f"Не удалось распознать номер версии: {value}")
     return tuple(int(part) for part in numbers)
