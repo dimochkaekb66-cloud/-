@@ -174,10 +174,36 @@ void saveCheckpoint(
     archive.write("stats", statsTensor);
     archive.save_to(temporaryPath);
 
-    if (std::filesystem::exists(destination)) {
-        std::filesystem::remove(destination);
+    const std::filesystem::path backupPath = path + ".bak";
+    std::error_code fileError;
+    std::filesystem::remove(backupPath, fileError);
+    fileError.clear();
+
+    const bool hadPreviousCheckpoint = std::filesystem::exists(destination);
+    if (hadPreviousCheckpoint) {
+        std::filesystem::rename(destination, backupPath, fileError);
+        if (fileError) {
+            std::filesystem::remove(temporaryPath);
+            throw std::runtime_error(
+                "Не удалось безопасно сохранить предыдущий чекпоинт: " +
+                fileError.message());
+        }
     }
-    std::filesystem::rename(temporaryPath, destination);
+
+    std::filesystem::rename(temporaryPath, destination, fileError);
+    if (fileError) {
+        if (hadPreviousCheckpoint) {
+            std::error_code restoreError;
+            std::filesystem::rename(backupPath, destination, restoreError);
+        }
+        std::filesystem::remove(temporaryPath);
+        throw std::runtime_error(
+            "Не удалось установить новый чекпоинт: " + fileError.message());
+    }
+
+    if (hadPreviousCheckpoint) {
+        std::filesystem::remove(backupPath, fileError);
+    }
 }
 
 } // namespace
