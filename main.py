@@ -1,7 +1,8 @@
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QThread, Signal
+from PySide6.QtCore import QThread, Signal, QUrl
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QLabel,
     QPushButton, QTextEdit, QLineEdit, QFileDialog, QTabWidget, QListWidget,
@@ -10,6 +11,8 @@ from PySide6.QtWidgets import (
 
 from bro_ai.storage import load_chats, save_chats, MODEL_FILE, CORPUS_FILE
 from bro_ai.training import train_model, load_model, reply
+from bro_ai.update import check_latest_release
+from bro_ai.version import APP_VERSION
 
 
 class TrainerThread(QThread):
@@ -73,6 +76,11 @@ class MainWindow(QMainWindow):
         right = QWidget()
         right_layout = QVBoxLayout(right)
         self.status = QLabel("Модель не обучена. Перейди во вкладку «Обучение».")
+        self.update_btn = QPushButton("Проверить обновления")
+        self.update_btn.clicked.connect(self.check_for_updates)
+        header = QHBoxLayout()
+        header.addWidget(self.status, 1)
+        header.addWidget(self.update_btn)
         self.chat_view = QTextEdit()
         self.chat_view.setReadOnly(True)
         self.prompt = QLineEdit()
@@ -138,6 +146,55 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.error_bar)
         layout.addStretch()
         return page
+
+
+    def check_for_updates(self):
+        if self.update_thread and self.update_thread.isRunning():
+            return
+        self.update_btn.setEnabled(False)
+        self.update_btn.setText("Проверяю…")
+        self.update_thread = UpdateCheckThread()
+        self.update_thread.checked.connect(self.on_update_check_done)
+        self.update_thread.failed.connect(self.on_update_check_failed)
+        self.update_thread.finished.connect(self.on_update_check_finished)
+        self.update_thread.start()
+
+    def on_update_check_done(self, result):
+        if result.get("not_published"):
+            QMessageBox.information(
+                self, "Обновления BRO AI",
+                f"Сейчас установлена версия {APP_VERSION}. "
+                "На GitHub пока нет опубликованного релиза. "
+                "Проверка соединения работает, но новых версий ещё не опубликовано."
+            )
+            return
+        if result.get("available"):
+            answer = QMessageBox.question(
+                self, "Доступно обновление BRO AI",
+                f"Доступна версия {result['latest']} (установлена {APP_VERSION}).\n"
+                "Открыть страницу официального обновления на GitHub?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.Yes,
+            )
+            if answer == QMessageBox.StandardButton.Yes:
+                QDesktopServices.openUrl(QUrl(result["url"]))
+        else:
+            QMessageBox.information(
+                self, "Обновления BRO AI",
+                f"У тебя актуальная версия BRO AI: {APP_VERSION}."
+            )
+
+    def on_update_check_failed(self, message):
+        QMessageBox.warning(
+            self, "Не удалось проверить обновления",
+            "BRO AI не смогла связаться с GitHub. Возможно, нет интернета "
+            "или соединение временно недоступно. Приложение продолжит работать офлайн.\n\n"
+            f"Подробности: {message}"
+        )
+
+    def on_update_check_finished(self):
+        self.update_btn.setEnabled(True)
+        self.update_btn.setText("Проверить обновления")
 
     def try_load_model(self):
         if MODEL_FILE.exists():
