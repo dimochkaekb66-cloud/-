@@ -71,19 +71,19 @@ jobs:
           if ($partIndex -ne 3) { throw ('Expected exactly two parts for the current archive, got ' + ($partIndex - 1)) }
 
           $joinScript = @'
-@echo off
-setlocal
-set "ARCHIVE=BRO_AI-Windows-x64-GPU-ZLUDA-Experimental.zip"
-if exist "%ARCHIVE%" del "%ARCHIVE%"
-copy /b "BRO_AI-Windows-x64-GPU-ZLUDA-Experimental.zip.part01"+"BRO_AI-Windows-x64-GPU-ZLUDA-Experimental.zip.part02" "%ARCHIVE%" >nul
-if errorlevel 1 (
-  echo Failed to join the archive parts.
-  exit /b 1
-)
-echo Archive joined successfully: %ARCHIVE%
-echo Compare its SHA256 with SHA256.txt before extracting.
-pause
-'@
+          @echo off
+          setlocal
+          set "ARCHIVE=BRO_AI-Windows-x64-GPU-ZLUDA-Experimental.zip"
+          if exist "%ARCHIVE%" del "%ARCHIVE%"
+          copy /b "BRO_AI-Windows-x64-GPU-ZLUDA-Experimental.zip.part01"+"BRO_AI-Windows-x64-GPU-ZLUDA-Experimental.zip.part02" "%ARCHIVE%" >nul
+          if errorlevel 1 (
+            echo Failed to join the archive parts.
+            exit /b 1
+          )
+          echo Archive joined successfully: %ARCHIVE%
+          echo Compare its SHA256 with SHA256.txt before extracting.
+          pause
+          '@
           Set-Content -Path (Join-Path $releaseDir 'JOIN_PARTS.bat') -Value $joinScript -Encoding ASCII
 
           $hash = (Get-FileHash $archive.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
