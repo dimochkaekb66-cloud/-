@@ -4,6 +4,7 @@
 
 #include <QApplication>
 #include <QCheckBox>
+#include <QComboBox>
 #include <QCloseEvent>
 #include <QDesktopServices>
 #include <QDir>
@@ -45,14 +46,40 @@
 #include <exception>
 #include <utility>
 
+#ifdef Q_OS_WIN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
 namespace bro {
+namespace {
+
+int installedRamGb() {
+#ifdef Q_OS_WIN
+    MEMORYSTATUSEX memoryStatus{};
+    memoryStatus.dwLength = sizeof(memoryStatus);
+    if (GlobalMemoryStatusEx(&memoryStatus)) {
+        return static_cast<int>(memoryStatus.ullTotalPhys / (1024ULL * 1024ULL * 1024ULL));
+    }
+#endif
+    return 0;
+}
+
+} // namespace
 
 TrainingWorker::TrainingWorker(
-    QString trainingText, QString checkpointPath, int steps, QObject* parent)
+    QString trainingText,
+    QString checkpointPath,
+    int steps,
+    TrainingConfig config,
+    QObject* parent)
     : QThread(parent),
       trainingText_(std::move(trainingText)),
       checkpointPath_(std::move(checkpointPath)),
-      steps_(steps) {}
+      steps_(steps),
+      config_(config) {}
 
 void TrainingWorker::requestStop() {
     stopRequested_.store(true);
@@ -64,6 +91,7 @@ void TrainingWorker::run() {
             trainingText_,
             checkpointPath_.toStdString(),
             steps_,
+            config_,
             [this](int step, int total, double loss, double validationLoss) {
                 emit progressChanged(step, total, loss, validationLoss);
             },
@@ -83,12 +111,12 @@ MainWindow::MainWindow(QWidget* parent)
     setMinimumSize(900, 650);
     resize(1120, 760);
 
-    auto* tabs = new QTabWidget(this);
-    tabs->setDocumentMode(true);
-    tabs->addTab(createChatPage(), QStringLiteral("  Чат  "));
-    tabs->addTab(createTrainingPage(), QStringLiteral("  Обучение  "));
-    tabs->addTab(createSourcesPage(), QStringLiteral("  Источники  "));
-    setCentralWidget(tabs);
+    mainTabs_ = new QTabWidget(this);
+    mainTabs_->setDocumentMode(true);
+    mainTabs_->addTab(createChatPage(), QStringLiteral("  Чат  "));
+    mainTabs_->addTab(createTrainingPage(), QStringLiteral("  Обучение  "));
+    mainTabs_->addTab(createSourcesPage(), QStringLiteral("  Источники  "));
+    setCentralWidget(mainTabs_);
 
     setStyleSheet(R"(
         QMainWindow, QWidget { background: #101722; color: #e7edf7; }
@@ -245,10 +273,36 @@ QWidget* MainWindow::createTrainingPage() {
             .arg(cpuThreadCount()), page);
     engineInfo->setObjectName(QStringLiteral("muted"));
     auto* modelInfo = new QLabel(
-        QStringLiteral("Transformer: %1 слоёв · %2 dim · %3 голов · контекст %4 · batch %5")
+        QStringLiteral("Базовая конфигурация модели: %1 слоёв · %2 dim · %3 голов · контекст %4 · batch %5")
             .arg(kLayers).arg(kEmbedding).arg(kHeads).arg(kBlockSize).arg(kBatchSize),
         page);
     modelInfo->setObjectName(QStringLiteral("muted"));
+
+    auto* powerTitle = new QLabel(QStringLiteral("Мощность обучения"), page);
+    powerTitle->setObjectName(QStringLiteral("muted"));
+    powerProfileCombo_ = new QComboBox(page);
+    powerProfileCombo_->addItem(QStringLiteral("Экономный — 4 слоя / 192 dim"));
+    powerProfileCombo_->addItem(QStringLiteral("Сбалансированный — рекомендован для 16 ГБ"));
+    powerProfileCombo_->addItem(QStringLiteral("PRO — 8 слоёв / 320 dim"));
+    powerProfileCombo_->addItem(QStringLiteral("Максимум — 10 слоёв / 384 dim (32 ГБ RAM)"));
+    powerProfileCombo_->setCurrentIndex(1);
+
+    auto* threadsRow = new QHBoxLayout();
+    threadsRow->addWidget(new QLabel(QStringLiteral("Потоки CPU:"), page));
+    cpuThreadsInput_ = new QSpinBox(page);
+    cpuThreadsInput_->setRange(1, std::max(1, cpuThreadCount()));
+    cpuThreadsInput_->setValue(std::min(12, std::max(1, cpuThreadCount())));
+    threadsRow->addWidget(cpuThreadsInput_);
+    threadsRow->addStretch();
+
+    powerProfileInfoLabel_ = new QLabel(page);
+    powerProfileInfoLabel_->setWordWrap(true);
+    powerProfileInfoLabel_->setObjectName(QStringLiteral("sectionHint"));
+    connect(powerProfileCombo_, qOverload<int>(&QComboBox::currentIndexChanged),
+            this, &MainWindow::updatePowerProfileInfo);
+    connect(cpuThreadsInput_, qOverload<int>(&QSpinBox::valueChanged),
+            this, &MainWindow::updatePowerProfileInfo);
+    updatePowerProfileInfo();
     auto* intro = new QLabel(
         QStringLiteral("Модель создаёт случайные веса и обучается предсказывать следующий символ. "
                        "Вся математика модели и обучение выполняются нативным C++-кодом."),
@@ -262,7 +316,7 @@ QWidget* MainWindow::createTrainingPage() {
     auto* stepsRow = new QHBoxLayout();
     stepsRow->addWidget(new QLabel(QStringLiteral("Шагов обучения:"), page));
     stepsInput_ = new QSpinBox(page);
-    stepsInput_->setRange(50, 20000);
+    stepsInput_->setRange(50, 100000);
     stepsInput_->setValue(1200);
     stepsRow->addWidget(stepsInput_);
     stepsRow->addStretch();
@@ -304,6 +358,10 @@ QWidget* MainWindow::createTrainingPage() {
     layout->addWidget(subtitle);
     layout->addWidget(engineInfo);
     layout->addWidget(modelInfo);
+    layout->addWidget(powerTitle);
+    layout->addWidget(powerProfileCombo_);
+    layout->addLayout(threadsRow);
+    layout->addWidget(powerProfileInfoLabel_);
     layout->addWidget(intro);
     layout->addWidget(filesLabel_);
     layout->addLayout(stepsRow);
@@ -597,8 +655,11 @@ void MainWindow::startWebsiteTraining() {
                 .arg(citations.size()).arg(trainingText_.size()));
         stepsInput_->setValue(webStepsInput_->value());
         webStatusLabel_->setText(
-            QStringLiteral("Собрано страниц: %1. Текст сохранён. Запускаю обучение на вкладке «Обучение»…")
+            QStringLiteral("Собрано страниц: %1. Текст сохранён. Переключаюсь на вкладку обучения…")
                 .arg(citations.size()));
+        if (mainTabs_) {
+            mainTabs_->setCurrentIndex(1);
+        }
         startTraining();
     });
 
@@ -881,7 +942,12 @@ void MainWindow::startTraining() {
     validationLabel_->setText(QStringLiteral("Проверочный loss: рассчитывается…"));
 
     trainingWorker_ = new TrainingWorker(
-        trainingText_, modelFilePath(), stepsInput_->value(), this);
+        trainingText_,
+        modelFilePath(),
+        stepsInput_->value(),
+        trainingConfigForPreset(powerProfileCombo_ ? powerProfileCombo_->currentIndex() : 1,
+                                cpuThreadsInput_ ? cpuThreadsInput_->value() : cpuThreadCount()),
+        this);
 
     connect(trainingWorker_, &TrainingWorker::progressChanged,
             this, [this](int step, int total, double loss, double validationLoss) {
@@ -933,6 +999,32 @@ void MainWindow::startTraining() {
             this, [this]() { trainingWorker_ = nullptr; });
 
     trainingWorker_->start();
+}
+
+void MainWindow::updatePowerProfileInfo() {
+    if (!powerProfileCombo_ || !cpuThreadsInput_ || !powerProfileInfoLabel_) {
+        return;
+    }
+    const int profileId = powerProfileCombo_->currentIndex();
+    const TrainingConfig config =
+        trainingConfigForPreset(profileId, cpuThreadsInput_->value());
+    const int totalRam = installedRamGb();
+    const int requiredRam = recommendedRamGb(profileId);
+    const QString ramText = totalRam > 0
+        ? QStringLiteral("Обнаружено RAM: %1 ГБ.").arg(totalRam)
+        : QStringLiteral("Объём RAM не удалось определить автоматически.");
+    const QString warning = totalRam > 0 && totalRam < requiredRam
+        ? QStringLiteral(" Внимание: этому профилю рекомендуется минимум %1 ГБ RAM.")
+              .arg(requiredRam)
+        : QString();
+    const QString cpuText = QStringLiteral("CPU: %1 из %2 потоков.")
+        .arg(config.cpuThreads).arg(cpuThreadCount());
+    const QString architecture = QStringLiteral(
+        "Конфигурация: %1 слоёв · embedding %2 · %3 голов · контекст %4 · batch %5.\n%6 %7%8")
+        .arg(config.layers).arg(config.embedding).arg(config.heads)
+        .arg(config.blockSize).arg(config.batchSize)
+        .arg(cpuText, ramText, warning);
+    powerProfileInfoLabel_->setText(architecture);
 }
 
 void MainWindow::stopTraining() {
