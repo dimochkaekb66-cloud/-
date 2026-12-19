@@ -64,9 +64,12 @@ QString extractReadableText(const QByteArray& html) {
     // inert rich-text parser. No browser engine or page JavaScript is used.
     const QRegularExpression blockedElements(
         QStringLiteral(
-            R"(<(script|style|noscript|svg|iframe|canvas|nav|header|footer)\b[^>]*>[\s\S]*?</\1\s*>)"),
+            R"(<(script|style|noscript|svg|iframe|canvas|nav|header|footer|form|object|embed|video|audio|picture)\b[^>]*>[\s\S]*?</\1\s*>)"),
         QRegularExpression::CaseInsensitiveOption);
     markup.remove(blockedElements);
+    markup.remove(QRegularExpression(
+        QStringLiteral(R"(<(img|source|link|meta|input|button)\b[^>]*>)"),
+        QRegularExpression::CaseInsensitiveOption));
     markup.remove(QRegularExpression(QStringLiteral(R"(<!--[\s\S]*?-->)")));
 
     QTextDocument document;
@@ -256,22 +259,24 @@ QVector<WebSourceRule> loadWebSourceRules(
         !security.value(QStringLiteral("page_content_can_override_policy")).toBool(true) &&
         !security.value(QStringLiteral("follow_page_links")).toBool(true) &&
         security.value(QStringLiteral("allow_only_html_content")).toBool(false) &&
-        security.value(QStringLiteral("max_pages_per_job")).toInt(0) >= 1 &&
-        security.value(QStringLiteral("max_pages_per_job")).toInt(kMaximumPagesPerJob + 1) <= kMaximumPagesPerJob &&
-        security.value(QStringLiteral("max_response_bytes_per_page")).toInt(0) > 0 &&
-        security.value(QStringLiteral("max_response_bytes_per_page")).toInt(kMaximumResponseBytes + 1) <= kMaximumResponseBytes &&
-        security.value(QStringLiteral("max_extracted_characters_per_page")).toInt(0) > 0 &&
-        security.value(QStringLiteral("max_extracted_characters_per_page")).toInt(kMaximumPageCharacters + 1) <= kMaximumPageCharacters &&
-        security.value(QStringLiteral("max_extracted_characters_per_job")).toInt(0) > 0 &&
-        security.value(QStringLiteral("max_extracted_characters_per_job")).toInt(kMaximumCorpusCharacters + 1) <= kMaximumCorpusCharacters;
+        security.value(QStringLiteral("max_pages_per_job")).toInt(-1) == kMaximumPagesPerJob &&
+        security.value(QStringLiteral("max_response_bytes_per_page")).toInt(-1) == kMaximumResponseBytes &&
+        security.value(QStringLiteral("max_extracted_characters_per_page")).toInt(-1) == kMaximumPageCharacters &&
+        security.value(QStringLiteral("max_extracted_characters_per_job")).toInt(-1) == kMaximumCorpusCharacters &&
+        security.value(QStringLiteral("request_timeout_ms")).toInt(-1) == kRequestTimeoutMs &&
+        security.value(QStringLiteral("minimum_delay_between_pages_ms")).toInt(-1) == 750;
 
     if (!safePolicy) {
         setError(error, QStringLiteral("Политика безопасности веб-обучения некорректна."));
         return {};
     }
 
-    QVector<WebSourceRule> rules;
     const QJsonArray sources = root.value(QStringLiteral("built_in_sources")).toArray();
+    if (sources.size() != 8) {
+        setError(error, QStringLiteral("Встроенный список должен содержать ровно 8 разрешённых источников."));
+        return {};
+    }
+    QVector<WebSourceRule> rules;
     for (const auto& item : sources) {
         if (!item.isObject()) {
             continue;
@@ -323,8 +328,9 @@ QVector<WebSourceRule> loadWebSourceRules(
         }
     }
 
-    if (rules.isEmpty()) {
-        setError(error, QStringLiteral("Встроенный список не содержит безопасных источников."));
+    if (rules.size() != 8) {
+        setError(error, QStringLiteral("Один или несколько встроенных источников не прошли проверку безопасности."));
+        return {};
     }
     return rules;
 }
