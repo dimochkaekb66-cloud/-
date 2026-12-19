@@ -1,0 +1,60 @@
+#include "bro/model.hpp"
+
+#include <QCoreApplication>
+#include <QDir>
+#include <QFile>
+#include <QTemporaryDir>
+
+#include <atomic>
+#include <cmath>
+#include <iostream>
+
+int main(int argc, char* argv[]) {
+    QCoreApplication app(argc, argv);
+
+    QTemporaryDir temporary;
+    if (!temporary.isValid()) {
+        std::cerr << "Could not create temporary directory\n";
+        return 1;
+    }
+
+    QString text;
+    for (int index = 0; index < 70; ++index) {
+        text += QStringLiteral("Привет, мир! BRO AI учится на собственном тексте.\n");
+    }
+
+    const QString checkpoint =
+        QDir(temporary.path()).filePath(QStringLiteral("native_test.pt"));
+
+    std::atomic_bool stopRequested{false};
+    int progressUpdates = 0;
+
+    const auto result = bro::trainModel(
+        text,
+        checkpoint.toStdString(),
+        8,
+        [&progressUpdates](int, int, double, double) {
+            ++progressUpdates;
+        },
+        stopRequested);
+
+    if (result.completedSteps != 8 || progressUpdates == 0 ||
+        !QFile::exists(checkpoint) || !std::isfinite(result.smoothedLoss)) {
+        std::cerr << "Training or checkpoint smoke test failed\n";
+        return 2;
+    }
+
+    const auto model = bro::loadModel(checkpoint.toStdString());
+    const QString answer = bro::generateText(
+        *model, QStringLiteral("Привет"), 12, 0.8, 20);
+
+    if (answer.isEmpty()) {
+        std::cerr << "Native generation returned an empty string\n";
+        return 3;
+    }
+
+    std::cout << "Native C++ LibTorch smoke test passed\n";
+    std::cout << "Steps: " << result.completedSteps
+              << ", loss: " << result.smoothedLoss << '\n';
+    return 0;
+}

@@ -1,0 +1,563 @@
+#include "bro/model.hpp"
+
+#include <torch/nn/functional/loss.h>
+#include <torch/nn/utils/clip_grad.h>
+#include <torch/optim.h>
+#include <torch/serialize.h>
+#include <ATen/Parallel.h>
+
+#include <algorithm>
+#include <cmath>
+#include <filesystem>
+#include <limits>
+#include <random>
+#include <set>
+#include <stdexcept>
+#include <thread>
+#include <tuple>
+
+#include <QVector>
+
+namespace bro {
+namespace {
+
+using torch::indexing::Slice;
+constexpr double kLearningRate = 2.0e-4;
+
+std::vector<int64_t> toCodepoints(const QString& text) {
+    const QVector<uint> utf32 = text.toUcs4();
+    std::vector<int64_t> result;
+    result.reserve(static_cast<size_t>(utf32.size()));
+    for (const uint codepoint : utf32) {
+        result.push_back(static_cast<int64_t>(codepoint));
+    }
+    return result;
+}
+
+QString fromCodepoints(const std::vector<int64_t>& codepoints) {
+    QString result;
+    for (const int64_t value : codepoints) {
+        const char32_t codepoint = static_cast<char32_t>(value);
+        result += QString::fromUcs4(&codepoint, 1);
+    }
+    return result;
+}
+
+torch::TensorOptions cpuLongOptions() {
+    return torch::TensorOptions().dtype(torch::kLong).device(torch::kCPU);
+}
+
+std::pair<torch::Tensor, torch::Tensor> makeBatch(
+    const torch::Tensor& source,
+    const std::vector<int64_t>& starts,
+    int64_t blockSize) {
+
+    const int64_t batchSize = static_cast<int64_t>(starts.size());
+    const auto contiguousSource = source.contiguous();
+    const auto sourceData = contiguousSource.accessor<int64_t, 1>();
+    std::vector<int64_t> xValues(static_cast<size_t>(batchSize * blockSize));
+    std::vector<int64_t> yValues(static_cast<size_t>(batchSize * blockSize));
+
+    for (int64_t row = 0; row < batchSize; ++row) {
+        const int64_t start = starts[static_cast<size_t>(row)];
+        for (int64_t column = 0; column < blockSize; ++column) {
+            xValues[static_cast<size_t>(row * blockSize + column)] =
+                sourceData[start + column];
+            yValues[static_cast<size_t>(row * blockSize + column)] =
+                sourceData[start + column + 1];
+        }
+    }
+
+    auto x = torch::tensor(xValues, cpuLongOptions()).view({batchSize, blockSize});
+    auto y = torch::tensor(yValues, cpuLongOptions()).view({batchSize, blockSize});
+    return {x, y};
+}
+
+std::vector<int64_t> randomStarts(
+    int64_t batchSize,
+    int64_t maximumStart,
+    std::mt19937_64& random) {
+
+    std::uniform_int_distribution<int64_t> distribution(0, maximumStart);
+    std::vector<int64_t> starts(static_cast<size_t>(batchSize));
+    for (auto& start : starts) {
+        start = distribution(random);
+    }
+    return starts;
+}
+
+double scheduledLearningRate(int step, int totalSteps, double baseRate) {
+    const int warmupSteps = std::min(50, std::max(5, totalSteps / 20));
+    if (step < warmupSteps) {
+        return baseRate * static_cast<double>(step + 1) /
+               static_cast<double>(warmupSteps);
+    }
+
+    const double progress = std::clamp(
+        static_cast<double>(step - warmupSteps) /
+            static_cast<double>(std::max(1, totalSteps - warmupSteps)),
+        0.0, 1.0);
+    const double minimumRate = baseRate * 0.1;
+    return minimumRate + 0.5 * (baseRate - minimumRate) *
+           (1.0 + std::cos(std::acos(-1.0) * progress));
+}
+
+double evaluateModel(
+    BROAI& model,
+    const torch::Tensor& validationData,
+    const std::vector<int64_t>& starts) {
+
+    if (starts.empty()) {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
+
+    model->eval();
+    torch::NoGradGuard noGrad;
+    double weightedLoss = 0.0;
+    int64_t tokenCount = 0;
+
+    constexpr size_t batchLimit = 16;
+    for (size_t offset = 0; offset < starts.size(); offset += batchLimit) {
+        const size_t end = std::min(starts.size(), offset + batchLimit);
+        std::vector<int64_t> batchStarts(
+            starts.begin() + static_cast<std::ptrdiff_t>(offset),
+            starts.begin() + static_cast<std::ptrdiff_t>(end));
+
+        auto [x, y] = makeBatch(validationData, batchStarts, kBlockSize);
+        const auto logits = model->forward(x);
+        const auto loss = torch::nn::functional::cross_entropy(
+            logits.reshape({-1, model->vocabularySize}),
+            y.reshape({-1}));
+
+        const int64_t currentTokens = y.numel();
+        weightedLoss += loss.item<double>() * static_cast<double>(currentTokens);
+        tokenCount += currentTokens;
+    }
+
+    return tokenCount > 0
+        ? weightedLoss / static_cast<double>(tokenCount)
+        : std::numeric_limits<double>::quiet_NaN();
+}
+
+void saveCheckpoint(
+    const std::string& path,
+    BROAI& model,
+    const std::vector<int64_t>& vocabulary,
+    int steps,
+    double trainingLoss,
+    double validationLoss) {
+
+    const std::filesystem::path destination(path);
+    if (!destination.parent_path().empty()) {
+        std::filesystem::create_directories(destination.parent_path());
+    }
+
+    const std::string temporaryPath = path + ".tmp";
+    torch::serialize::OutputArchive archive;
+    model->save(archive);
+
+    const auto vocabularyTensor = torch::tensor(vocabulary, cpuLongOptions());
+    const auto configTensor = torch::tensor(
+        std::vector<int64_t>{kBlockSize, kEmbedding, kLayers, kHeads},
+        cpuLongOptions());
+    const auto statsTensor = torch::tensor(
+        std::vector<double>{
+            static_cast<double>(steps), trainingLoss, validationLoss
+        },
+        torch::TensorOptions().dtype(torch::kDouble).device(torch::kCPU));
+
+    archive.write("vocabulary", vocabularyTensor);
+    archive.write("config", configTensor);
+    archive.write("stats", statsTensor);
+    archive.save_to(temporaryPath);
+
+    if (std::filesystem::exists(destination)) {
+        std::filesystem::remove(destination);
+    }
+    std::filesystem::rename(temporaryPath, destination);
+}
+
+} // namespace
+
+CausalSelfAttentionImpl::CausalSelfAttentionImpl(
+    int64_t embedding, int64_t heads, int64_t blockSize)
+    : heads_(heads), headDimension_(embedding / heads) {
+
+    if (embedding % heads != 0) {
+        throw std::invalid_argument("Размер embedding должен делиться на число голов.");
+    }
+
+    qkv = register_module("qkv", torch::nn::Linear(embedding, 3 * embedding));
+    projection = register_module("proj", torch::nn::Linear(embedding, embedding));
+    attentionDropout = register_module("attn_dropout", torch::nn::Dropout(0.1));
+    residualDropout = register_module("resid_dropout", torch::nn::Dropout(0.1));
+
+    causalMask = register_buffer(
+        "mask",
+        torch::tril(torch::ones({blockSize, blockSize}))
+            .view({1, 1, blockSize, blockSize}));
+}
+
+torch::Tensor CausalSelfAttentionImpl::forward(const torch::Tensor& input) {
+    const int64_t batch = input.size(0);
+    const int64_t time = input.size(1);
+    const int64_t channels = input.size(2);
+
+    const auto qkvParts = qkv->forward(input).chunk(3, -1);
+    const auto query = qkvParts[0]
+        .view({batch, time, heads_, headDimension_}).transpose(1, 2);
+    const auto key = qkvParts[1]
+        .view({batch, time, heads_, headDimension_}).transpose(1, 2);
+    const auto value = qkvParts[2]
+        .view({batch, time, heads_, headDimension_}).transpose(1, 2);
+
+    auto scores = torch::matmul(query, key.transpose(-2, -1)) /
+                  std::sqrt(static_cast<double>(headDimension_));
+    const auto mask = causalMask.index(
+        {Slice(), Slice(), Slice(0, time), Slice(0, time)});
+    scores = scores.masked_fill(
+        mask.eq(0), -std::numeric_limits<float>::infinity());
+
+    const auto weights = attentionDropout->forward(torch::softmax(scores, -1));
+    auto output = torch::matmul(weights, value);
+    output = output.transpose(1, 2).contiguous().view({batch, time, channels});
+    return residualDropout->forward(projection->forward(output));
+}
+
+TransformerBlockImpl::TransformerBlockImpl(
+    int64_t embedding, int64_t heads, int64_t blockSize) {
+
+    norm1 = register_module(
+        "ln1", torch::nn::LayerNorm(torch::nn::LayerNormOptions({embedding})));
+    attention = register_module(
+        "attn", CausalSelfAttention(embedding, heads, blockSize));
+    norm2 = register_module(
+        "ln2", torch::nn::LayerNorm(torch::nn::LayerNormOptions({embedding})));
+
+    feedForward = register_module(
+        "ff",
+        torch::nn::Sequential(
+            torch::nn::Linear(embedding, 4 * embedding),
+            torch::nn::GELU(),
+            torch::nn::Linear(4 * embedding, embedding),
+            torch::nn::Dropout(0.1)));
+}
+
+torch::Tensor TransformerBlockImpl::forward(const torch::Tensor& input) {
+    auto output = input + attention->forward(norm1->forward(input));
+    return output + feedForward->forward(norm2->forward(output));
+}
+
+BROAIImpl::BROAIImpl(
+    int64_t vocabularySize,
+    int64_t blockSize,
+    int64_t embedding,
+    int64_t layers,
+    int64_t heads)
+    : vocabularySize(vocabularySize), blockSize(blockSize) {
+
+    tokenEmbedding = register_module(
+        "token_embedding", torch::nn::Embedding(vocabularySize, embedding));
+    positionEmbedding = register_module(
+        "position_embedding", torch::nn::Embedding(blockSize, embedding));
+
+    blocks = register_module("blocks", torch::nn::Sequential());
+    for (int64_t index = 0; index < layers; ++index) {
+        blocks->push_back(TransformerBlock(embedding, heads, blockSize));
+    }
+
+    finalNorm = register_module(
+        "ln_f", torch::nn::LayerNorm(torch::nn::LayerNormOptions({embedding})));
+    languageHead = register_module(
+        "lm_head",
+        torch::nn::Linear(
+            torch::nn::LinearOptions(embedding, vocabularySize).bias(false)));
+
+    initializeWeights();
+}
+
+torch::Tensor BROAIImpl::forward(const torch::Tensor& tokenIds) {
+    const int64_t time = tokenIds.size(1);
+    if (time > blockSize) {
+        throw std::invalid_argument("Входной текст длиннее допустимого контекста.");
+    }
+
+    const auto positions = torch::arange(
+        time, torch::TensorOptions().dtype(torch::kLong).device(tokenIds.device()));
+    auto output = tokenEmbedding->forward(tokenIds) +
+                  positionEmbedding->forward(positions).unsqueeze(0);
+    output = blocks->forward(output);
+    return languageHead->forward(finalNorm->forward(output));
+}
+
+void BROAIImpl::initializeWeights() {
+    for (const auto& module : modules(false)) {
+        if (auto* linear = dynamic_cast<torch::nn::LinearImpl*>(module.get())) {
+            torch::nn::init::normal_(linear->weight, 0.0, 0.02);
+            if (linear->bias.defined()) {
+                torch::nn::init::zeros_(linear->bias);
+            }
+        } else if (auto* embedding =
+                       dynamic_cast<torch::nn::EmbeddingImpl*>(module.get())) {
+            torch::nn::init::normal_(embedding->weight, 0.0, 0.02);
+        }
+    }
+}
+
+NativeModel::NativeModel(BROAI model, std::vector<int64_t> modelVocabulary)
+    : network(std::move(model)), vocabulary(std::move(modelVocabulary)) {
+
+    for (size_t index = 0; index < vocabulary.size(); ++index) {
+        tokenToId[vocabulary[index]] = static_cast<int64_t>(index);
+    }
+    network->eval();
+}
+
+TrainingResult trainModel(
+    const QString& text,
+    const std::string& checkpointPath,
+    int steps,
+    const ProgressCallback& progress,
+    const std::atomic_bool& stopRequested) {
+
+    cpuThreadCount();
+    if (steps < 1) {
+        throw std::invalid_argument("Количество шагов должно быть положительным.");
+    }
+
+    const auto sourceCodepoints = toCodepoints(text);
+    std::set<int64_t> uniqueCodepoints(
+        sourceCodepoints.begin(), sourceCodepoints.end());
+    if (uniqueCodepoints.size() < 2) {
+        throw std::invalid_argument(
+            "В TXT слишком мало разных символов. Добавь больше текста.");
+    }
+    if (sourceCodepoints.size() < static_cast<size_t>(kBlockSize + 20)) {
+        throw std::invalid_argument(
+            "Мало текста: нужно хотя бы примерно 148 символов.");
+    }
+
+    std::vector<int64_t> vocabulary(uniqueCodepoints.begin(), uniqueCodepoints.end());
+    std::unordered_map<int64_t, int64_t> tokenToId;
+    for (size_t index = 0; index < vocabulary.size(); ++index) {
+        tokenToId[vocabulary[index]] = static_cast<int64_t>(index);
+    }
+
+    std::vector<int64_t> tokenIds;
+    tokenIds.reserve(sourceCodepoints.size());
+    for (const int64_t codepoint : sourceCodepoints) {
+        tokenIds.push_back(tokenToId.at(codepoint));
+    }
+
+    const size_t split = tokenIds.size() >= static_cast<size_t>(kBlockSize * 5)
+        ? static_cast<size_t>(tokenIds.size() * 0.9)
+        : tokenIds.size();
+
+    std::vector<int64_t> trainingIds(tokenIds.begin(), tokenIds.begin() + split);
+    std::vector<int64_t> validationIds;
+    if (split < tokenIds.size()) {
+        validationIds.assign(tokenIds.begin() + split, tokenIds.end());
+    }
+
+    if (trainingIds.size() <= static_cast<size_t>(kBlockSize + 1)) {
+        throw std::invalid_argument("Недостаточно текста для обучающей выборки.");
+    }
+
+    const auto trainingData = torch::tensor(trainingIds, cpuLongOptions());
+    const auto validationData = validationIds.empty()
+        ? torch::Tensor()
+        : torch::tensor(validationIds, cpuLongOptions());
+
+    auto model = BROAI(static_cast<int64_t>(vocabulary.size()));
+    model->to(torch::kCPU);
+
+    torch::optim::AdamW optimizer(
+        model->parameters(),
+        torch::optim::AdamWOptions(kLearningRate)
+            .betas(std::make_tuple(0.9, 0.95))
+            .weight_decay(0.01));
+
+    std::mt19937_64 random(std::random_device{}());
+    std::vector<int64_t> validationStarts;
+    if (validationData.defined() &&
+        validationData.size(0) > kBlockSize + 1) {
+        const int64_t maximumStart = validationData.size(0) - kBlockSize - 1;
+        const int64_t sampleCount = std::min<int64_t>(128, maximumStart + 1);
+        validationStarts.reserve(static_cast<size_t>(sampleCount));
+        for (int64_t index = 0; index < sampleCount; ++index) {
+            validationStarts.push_back(
+                sampleCount == 1
+                    ? 0
+                    : index * maximumStart / (sampleCount - 1));
+        }
+    }
+
+    double smoothedLoss = std::numeric_limits<double>::quiet_NaN();
+    double validationLoss = std::numeric_limits<double>::quiet_NaN();
+    int completed = 0;
+
+    model->train();
+    while (completed < steps && !stopRequested.load()) {
+        const int64_t maximumStart =
+            trainingData.size(0) - kBlockSize - 1;
+        const auto starts = randomStarts(kBatchSize, maximumStart, random);
+        auto [x, y] = makeBatch(trainingData, starts, kBlockSize);
+
+        const double currentRate =
+            scheduledLearningRate(completed, steps, kLearningRate);
+        for (auto& group : optimizer.param_groups()) {
+            static_cast<torch::optim::AdamWOptions&>(group.options()).lr(currentRate);
+        }
+
+        optimizer.zero_grad();
+        const auto logits = model->forward(x);
+        const auto loss = torch::nn::functional::cross_entropy(
+            logits.reshape({-1, model->vocabularySize}),
+            y.reshape({-1}));
+
+        if (!torch::isfinite(loss).item<bool>()) {
+            throw std::runtime_error(
+                "Loss стал NaN или бесконечным. Проверь текст и настройки обучения.");
+        }
+
+        loss.backward();
+        torch::nn::utils::clip_grad_norm_(model->parameters(), 1.0);
+        optimizer.step();
+
+        ++completed;
+        const double currentLoss = loss.item<double>();
+        smoothedLoss = std::isnan(smoothedLoss)
+            ? currentLoss
+            : 0.9 * smoothedLoss + 0.1 * currentLoss;
+
+        if (!validationStarts.empty() &&
+            (completed % 100 == 0 || completed == steps)) {
+            validationLoss = evaluateModel(model, validationData, validationStarts);
+            model->train();
+        }
+
+        if (progress && (completed % 5 == 0 || completed == 1 || completed == steps)) {
+            progress(completed, steps, smoothedLoss, validationLoss);
+        }
+    }
+
+    if (!validationStarts.empty()) {
+        validationLoss = evaluateModel(model, validationData, validationStarts);
+    }
+
+    saveCheckpoint(
+        checkpointPath, model, vocabulary, completed,
+        smoothedLoss, validationLoss);
+
+    return TrainingResult{completed, smoothedLoss, validationLoss};
+}
+
+std::shared_ptr<NativeModel> loadModel(const std::string& checkpointPath) {
+    torch::serialize::InputArchive archive;
+    archive.load_from(checkpointPath, torch::Device(torch::kCPU));
+
+    torch::Tensor config;
+    torch::Tensor vocabularyTensor;
+    archive.read("config", config);
+    archive.read("vocabulary", vocabularyTensor);
+
+    config = config.to(torch::kCPU).to(torch::kLong).contiguous();
+    vocabularyTensor = vocabularyTensor.to(torch::kCPU).to(torch::kLong).contiguous();
+
+    const auto configValues = config.accessor<int64_t, 1>();
+    const int64_t vocabularySize = vocabularyTensor.numel();
+    const auto vocabularyValues = vocabularyTensor.accessor<int64_t, 1>();
+
+    std::vector<int64_t> vocabulary(
+        vocabularyValues.data(), vocabularyValues.data() + vocabularySize);
+
+    auto model = BROAI(
+        vocabularySize,
+        configValues[0],
+        configValues[1],
+        configValues[2],
+        configValues[3]);
+
+    model->load(archive);
+    model->eval();
+    return std::make_shared<NativeModel>(model, std::move(vocabulary));
+}
+
+QString generateText(
+    const NativeModel& nativeModel,
+    const QString& prompt,
+    int maxNewTokens,
+    double temperature,
+    int topK) {
+
+    if (!nativeModel.network || nativeModel.vocabulary.empty()) {
+        throw std::invalid_argument("Модель BRO AI не загружена.");
+    }
+    if (maxNewTokens < 1 || maxNewTokens > 4096) {
+        throw std::invalid_argument("Длина генерации должна быть от 1 до 4096 токенов.");
+    }
+
+    std::vector<int64_t> sequence;
+    const auto promptCodepoints = toCodepoints(prompt.isEmpty() ? QStringLiteral("Привет!") : prompt);
+    sequence.reserve(promptCodepoints.size() + static_cast<size_t>(maxNewTokens));
+    for (const int64_t codepoint : promptCodepoints) {
+        const auto found = nativeModel.tokenToId.find(codepoint);
+        if (found != nativeModel.tokenToId.end()) {
+            sequence.push_back(found->second);
+        }
+    }
+    if (sequence.empty()) {
+        sequence.push_back(0);
+    }
+
+    std::vector<int64_t> generated;
+    generated.reserve(static_cast<size_t>(maxNewTokens));
+    nativeModel.network->eval();
+    torch::NoGradGuard noGrad;
+
+    const double safeTemperature = std::max(temperature, 1.0e-4);
+    for (int index = 0; index < maxNewTokens; ++index) {
+        const size_t contextStart = sequence.size() > kBlockSize
+            ? sequence.size() - static_cast<size_t>(kBlockSize)
+            : 0;
+        const std::vector<int64_t> context(
+            sequence.begin() + static_cast<std::ptrdiff_t>(contextStart),
+            sequence.end());
+
+        const auto input = torch::tensor(context, cpuLongOptions())
+            .view({1, static_cast<int64_t>(context.size())});
+        auto logits = nativeModel.network->forward(input);
+        logits = logits.select(1, logits.size(1) - 1).squeeze(0) / safeTemperature;
+
+        if (topK > 0) {
+            const int64_t count = std::min<int64_t>(topK, logits.size(0));
+            const auto topValues = std::get<0>(torch::topk(logits, count));
+            const auto threshold = topValues.select(0, count - 1);
+            logits = logits.masked_fill(
+                logits < threshold, -std::numeric_limits<float>::infinity());
+        }
+
+        const auto probabilities = torch::softmax(logits, -1);
+        const int64_t nextToken =
+            torch::multinomial(probabilities, 1).item<int64_t>();
+        sequence.push_back(nextToken);
+        generated.push_back(
+            nativeModel.vocabulary[static_cast<size_t>(nextToken)]);
+    }
+
+    return fromCodepoints(generated);
+}
+
+int cpuThreadCount() {
+    const unsigned int detected = std::thread::hardware_concurrency();
+    const int count = detected == 0 ? 4 : static_cast<int>(detected);
+    at::set_num_threads(count);
+    try {
+        at::set_num_interop_threads(1);
+    } catch (...) {
+        // PyTorch parallel workers may already have been initialized.
+    }
+    return count;
+}
+
+} // namespace bro

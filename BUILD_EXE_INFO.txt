@@ -1,13 +1,19 @@
-BRO AI WINDOWS EXE
+BRO AI — NATIVE C++ WINDOWS BUILD
 
-The GitHub Actions workflow builds one GUI executable named BRO_AI.exe.
-No BAT file or local command prompt is needed.
+The desktop application is a native C++20 program.
+Its interface uses Qt 6 Widgets.
+Transformer training, optimization, checkpointing and generation use LibTorch C++.
 
-After a successful Actions run, download the artifact named BRO_AI-Windows-EXE.
-It contains BRO_AI.exe.
+No Python installation, Python runtime, PySide6 or BAT file is required.
 
-The application stores chats, model weights and training text under:
+The Windows package is BRO_AI-Windows-x64.zip.
+Extract the ZIP and double-click BRO_AI.exe.
+The ZIP contains the EXE plus the Qt and LibTorch DLL dependencies required to run it.
+
+User data remains under:
 %LOCALAPPDATA%\BRO_AI
 
-This build uses CPU-only PyTorch. The current model is an experimental
-character-level Transformer initialized with random weights, not a ChatGPT clone.
+The native model checkpoint is:
+bro_ai_cpp.pt
+
+The previous bro_ai.pt checkpoint is not overwritten. It uses the former Python application format and must be retrained once in the native application.

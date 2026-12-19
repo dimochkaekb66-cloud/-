@@ -1,0 +1,120 @@
+#pragma once
+
+#include "bro/model.hpp"
+
+#include <QMainWindow>
+#include <QThread>
+#include <QPair>
+#include <QString>
+#include <QVector>
+
+#include <atomic>
+#include <memory>
+
+class QLabel;
+class QLineEdit;
+class QListWidget;
+class QProgressBar;
+class QPushButton;
+class QSpinBox;
+class QTabWidget;
+class QTextBrowser;
+class QNetworkAccessManager;
+class QCloseEvent;
+
+namespace bro {
+
+class TrainingWorker final : public QThread {
+    Q_OBJECT
+public:
+    TrainingWorker(
+        QString trainingText,
+        QString checkpointPath,
+        int steps,
+        QObject* parent = nullptr);
+
+    void requestStop();
+
+signals:
+    void progressChanged(int step, int total, double trainingLoss, double validationLoss);
+    void trainingFinished(int steps, double trainingLoss, double validationLoss);
+    void trainingFailed(const QString& message);
+
+protected:
+    void run() override;
+
+private:
+    QString trainingText_;
+    QString checkpointPath_;
+    int steps_;
+    std::atomic_bool stopRequested_{false};
+};
+
+struct ChatMessage {
+    QString role;
+    QString text;
+};
+
+struct ChatSession {
+    QString title;
+    QVector<ChatMessage> messages;
+};
+
+class MainWindow final : public QMainWindow {
+    Q_OBJECT
+public:
+    explicit MainWindow(QWidget* parent = nullptr);
+    ~MainWindow() override;
+
+protected:
+    void closeEvent(QCloseEvent* event) override;
+
+private:
+    QWidget* createChatPage();
+    QWidget* createTrainingPage();
+
+    void loadChats();
+    void saveChats() const;
+    void refreshChatList();
+    void renderChat();
+    void selectChat(int row);
+    void createNewChat();
+    void sendMessage();
+
+    void chooseTextFiles();
+    void startTraining();
+    void stopTraining();
+    void finishTraining();
+    void loadCurrentModel();
+    void checkForUpdates();
+
+    QString dataDirectory() const;
+    QString modelFilePath() const;
+    QString corpusFilePath() const;
+    void setStatus(const QString& text, bool online);
+
+    QVector<ChatSession> chats_;
+    int currentChatIndex_ = -1;
+    QString trainingText_;
+    std::shared_ptr<NativeModel> model_;
+    TrainingWorker* trainingWorker_ = nullptr;
+    QNetworkAccessManager* network_ = nullptr;
+
+    QListWidget* chatList_ = nullptr;
+    QTextBrowser* chatView_ = nullptr;
+    QLineEdit* promptInput_ = nullptr;
+    QLabel* statusLabel_ = nullptr;
+    QPushButton* updateButton_ = nullptr;
+
+    QLabel* filesLabel_ = nullptr;
+    QSpinBox* stepsInput_ = nullptr;
+    QProgressBar* stepProgress_ = nullptr;
+    QProgressBar* lossProgress_ = nullptr;
+    QLabel* lossLabel_ = nullptr;
+    QLabel* validationLabel_ = nullptr;
+    QPushButton* addFilesButton_ = nullptr;
+    QPushButton* startButton_ = nullptr;
+    QPushButton* stopButton_ = nullptr;
+};
+
+} // namespace bro

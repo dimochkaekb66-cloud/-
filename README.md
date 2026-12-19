@@ -1,24 +1,36 @@
-# BRO AI
+# BRO AI — Native C++ Edition
 
-Experimental desktop chatbot with a small decoder-only Transformer initialized from random weights.
+BRO AI is a small experimental character/codepoint-level decoder-only Transformer trained from randomly initialized weights.
 
-## Features
-- Train the model from TXT files selected in the desktop app.
-- Display training progress, smoothed loss and validation loss.
-- Run Transformer training, backpropagation, AdamW and text generation in a compiled C++/LibTorch CPU engine.
-- Chat interface with saved conversations.
-- Save and reload model weights locally.
+## Native application
+
+The desktop application is written in C++20. It uses Qt 6 Widgets for the interface and LibTorch C++ for all model computation.
+
+- Native C++ desktop interface. No Python or PySide6 runtime.
+- Native C++ Transformer, causal self-attention and feed-forward blocks.
+- Training, backpropagation, AdamW optimization and text generation in LibTorch C++.
+- TXT corpus import, training progress, smoothed training loss and validation loss.
+- Saved chat history and local model checkpoint.
 - No Qwen, Llama, Gemma, Ollama or downloaded pretrained model weights.
 
-## Important
-This is an experimental Unicode-codepoint language model, not a ChatGPT replacement. It may produce incoherent text, especially with small datasets. The desktop interface is Python/PySide6; the model's training and inference are performed by the compiled C++ extension using LibTorch on CPU. The RX 9060 XT is not used for acceleration.
+## Important limitations
+
+This is an experimental small language model, not a ChatGPT replacement. It learns next-codepoint prediction and may generate incoherent text, especially with small datasets. The current build uses CPU LibTorch. It does not use the RX 9060 XT for GPU acceleration.
+
+The old Python checkpoint bro_ai.pt is not overwritten. The native C++ model is stored separately as bro_ai_cpp.pt and needs to be trained once because the checkpoint formats differ.
 
 ## Windows build
-A GitHub Actions workflow first compiles the native C++ extension against the CPU PyTorch/LibTorch package, runs a native train-save-load-generate smoke test, then bundles the extension and its libraries into one GUI executable named BRO_AI.exe using Python 3.12, PySide6 and PyInstaller. The build uses PyInstaller --onefile --windowed, so it does not open a console window.
 
-When the workflow finishes successfully, download the BRO_AI-Windows-EXE artifact from the Actions run. The artifact contains BRO_AI.exe.
+The GitHub Actions workflow installs Qt, downloads the official CPU LibTorch C++ distribution, configures CMake, compiles the native C++ app and runs a smoke test that trains, saves, reloads and generates text. It then packages BRO_AI.exe with its required Qt and LibTorch DLLs.
+
+Download BRO_AI-Windows-x64.zip from the latest GitHub Release or Actions artifact. Extract the archive and double-click BRO_AI.exe. No Python installation is required.
 
 ## Local data
-On Windows, chats, model weights and training corpus are stored under %LOCALAPPDATA%\BRO_AI. They persist across app updates. The new native checkpoint is saved as bro_ai_cpp.pt. Any previous Python checkpoint (bro_ai.pt) is left untouched, but must be retrained once because the native checkpoint format is different.
 
-Do not train on passwords, private documents or private conversations.
+On Windows, chats, model weights and training corpus are stored under %LOCALAPPDATA%\BRO_AI.
+
+## Build locally
+
+Requirements: Visual Studio 2022 C++ tools, CMake 3.24+, Qt 6 Widgets and the CPU LibTorch C++ distribution.
+
+Configure CMake with CMAKE_PREFIX_PATH pointing to both the LibTorch directory and the Qt installation, then build the BRO_AI target in Release mode.

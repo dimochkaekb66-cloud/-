@@ -1,0 +1,50 @@
+cmake_minimum_required(VERSION 3.24)
+
+project(BRO_AI VERSION 0.6.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_AUTOMOC ON)
+set(CMAKE_AUTOUIC ON)
+set(CMAKE_AUTORCC ON)
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
+
+if(MSVC)
+    add_compile_options(/bigobj /EHsc /permissive-)
+endif()
+
+find_package(Torch REQUIRED)
+find_package(Qt6 REQUIRED COMPONENTS Core Widgets Network)
+
+add_library(bro_core STATIC
+    src/model.cpp
+    include/bro/model.hpp
+)
+
+target_include_directories(bro_core PUBLIC include)
+target_link_libraries(bro_core PUBLIC Qt6::Core ${TORCH_LIBRARIES})
+target_compile_options(bro_core PUBLIC ${TORCH_CXX_FLAGS})
+
+add_executable(BRO_AI WIN32
+    src/main.cpp
+    src/main_window.cpp
+    include/bro/main_window.hpp
+    include/bro/version.hpp
+)
+
+target_include_directories(BRO_AI PRIVATE include)
+target_link_libraries(BRO_AI PRIVATE
+    bro_core
+    Qt6::Widgets
+    Qt6::Network
+)
+
+include(CTest)
+if(BUILD_TESTING)
+    add_executable(bro_ai_native_test tests/native_smoke_test.cpp)
+    target_link_libraries(bro_ai_native_test PRIVATE bro_core)
+    add_test(NAME native_model_smoke COMMAND bro_ai_native_test)
+endif()
+
+install(TARGETS BRO_AI RUNTIME DESTINATION .)
