@@ -66,6 +66,24 @@ This is an experimental next-codepoint language model, not a ChatGPT replacement
 
 The old Python checkpoint bro_ai.pt and the 0.6.0 native checkpoint are not overwritten. The new architecture is stored in the native C++ checkpoint bro_ai_cpp.pt. The checkpoint records the architecture configuration so the matching model shape is restored when loaded. Training runs currently start from fresh random weights; BRO AI warns before replacing an existing checkpoint.
 
+## Training power profiles 0.10.0
+
+The training tab exposes four CPU profiles:
+- Economy: 4 Transformer layers, embedding 192, context 192, batch 4.
+- Balanced: 6 layers, embedding 256, context 256, batch 8; recommended starting point for 16 GB RAM.
+- PRO: 8 layers, embedding 320, context 384, batch 8.
+- Maximum: 10 layers, embedding 384, context 512, batch 8; recommend 32 GB RAM.
+
+CPU thread count is selectable up to the number of logical processors detected. The app warns before starting a profile whose recommended RAM is above the detected physical RAM. More compute does not guarantee better language quality; data quality and training steps remain essential. The checkpoint stores the chosen architecture, so generation uses the same context length after reloading.
+
+AMD RX 9060 XT is supported by AMD's current ROCm/PyTorch Windows compatibility matrix, but AMD documents no machine-learning training support on Windows in ROCm 7.2.1. Therefore this Windows build reports CPU-only training rather than pretending to use the GPU. GPU training requires a separate compatible backend/build; Linux ROCm is the next option to evaluate.
+
+## Differential updates
+
+The package includes `BRO_AI_Updater.exe`. The app checks GitHub Releases and starts the updater when available. It downloads only changed files listed in the signed-by-checksum release manifest, verifies SHA-256, stages replacements next to the app, and rolls back already-replaced files if a later replacement fails. It never writes to the user-data folder `%LOCALAPPDATA%\\BRO_AI`.
+
+The first 0.10.0 install is the updater bootstrap and still requires the full ZIP once. Later releases can publish compact per-file patches based on the last installed release. If the baseline version does not match or no safe patch exists, the updater opens the full installer page instead.
+
 ## Windows build
 
 The GitHub Actions workflow installs Qt, downloads the official CPU LibTorch C++ distribution, configures CMake, compiles the native C++ app and runs native model and website-policy tests. It then packages BRO_AI.exe with its required Qt and LibTorch DLLs.
