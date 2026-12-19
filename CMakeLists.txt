@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(BRO_AI VERSION 0.8.0 LANGUAGES CXX)
+project(BRO_AI VERSION 0.9.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -29,8 +29,11 @@ target_compile_options(bro_core PUBLIC ${TORCH_CXX_FLAGS})
 add_executable(BRO_AI WIN32
     src/main.cpp
     src/main_window.cpp
+    src/web_training.cpp
     include/bro/main_window.hpp
+    include/bro/web_training.hpp
     include/bro/version.hpp
+    config/web_sources.qrc
 )
 
 target_include_directories(BRO_AI PRIVATE include)
@@ -52,6 +55,19 @@ if(BUILD_TESTING)
     add_executable(bro_ai_native_test tests/native_smoke_test.cpp)
     target_link_libraries(bro_ai_native_test PRIVATE bro_core)
     add_test(NAME native_model_smoke COMMAND bro_ai_native_test)
+
+    add_executable(bro_ai_web_policy_test
+        tests/web_source_policy_test.cpp
+        src/web_training.cpp
+        include/bro/web_training.hpp
+        config/web_sources.qrc
+    )
+    target_link_libraries(bro_ai_web_policy_test PRIVATE
+        Qt6::Core
+        Qt6::Gui
+        Qt6::Network
+    )
+    add_test(NAME web_source_policy COMMAND bro_ai_web_policy_test)
 endif()
 
 install(TARGETS BRO_AI RUNTIME DESTINATION .)
