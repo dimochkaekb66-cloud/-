@@ -24,6 +24,23 @@ The desktop application is written in C++20. It uses Qt 6 Widgets for the interf
 
 This configuration is a moderate increase from 0.6.0 and is intended for desktop CPUs such as Ryzen 7 5700X with 16 GB RAM. Larger dimensions increase compute and memory use; they do not guarantee lower training time or better language ability without sufficient training data.
 
+## Built-in web-source catalogue 0.8.0
+
+The application ships with a machine-readable allowlist in `config/web_sources.json`:
+
+- Russian and English Wikipedia.
+- MDN Web Docs for JavaScript, HTML, CSS and Web APIs.
+- Python and Node.js official documentation.
+- cppreference for C and C++.
+- Microsoft Learn C++ / Windows documentation.
+- Qt 6 documentation.
+
+The catalog is shown in the **Источники** tab. Wikipedia should be queried through its MediaWiki REST API where possible. Preserve article/source links and attribution, and check page-level licenses before reusing text in a training corpus.
+
+**Important:** this release adds the source catalog and safety policy only. The web reader is not implemented yet (`web_reader_enabled: false`); BRO AI still trains only from user-selected TXT files and does not crawl, download or learn from websites. User-added domains and video sources are reserved for later versions.
+
+The future reader is designed for HTTPS and exact host allowlisting, with redirect targets revalidated. Subdomains, downloads, uploads, page-script execution, file execution and shell commands are disabled by default. Page text is untrusted content and cannot override application policy.
+
 ## Important limitations
 
 This is an experimental next-codepoint language model, not a ChatGPT replacement. It may generate incoherent text, especially with small datasets. The current build uses CPU LibTorch. It does not use a discrete GPU for acceleration.
