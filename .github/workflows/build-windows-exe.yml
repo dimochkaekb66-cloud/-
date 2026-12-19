@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - master
+      - bro-ai-0.11.0-gpu-loss-experiment
   workflow_dispatch:
 
 permissions:
@@ -16,6 +17,7 @@ concurrency:
 
 jobs:
   build:
+    if: github.event_name != 'push' || !contains(github.event.head_commit.message, '[skip ci]')
     runs-on: windows-latest
     timeout-minutes: 120
     steps:
@@ -255,6 +257,7 @@ jobs:
           "version=$($Matches[1])" >> $env:GITHUB_OUTPUT
 
       - name: Publish GitHub release
+        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.app_version.outputs.version }}
