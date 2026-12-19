@@ -191,8 +191,7 @@ jobs:
                 if ($oldUpdaterHash -eq $newUpdaterHash) {
                   $incremental = $true
                   $packageRoot = "$env:GITHUB_WORKSPACE\package"
-                  Get-ChildItem $packageRoot -File -Recurse | ForEach-Object {
-                    $file = $_
+                  foreach ($file in (Get-ChildItem $packageRoot -File -Recurse)) {
                     $relative = $file.FullName.Substring($packageRoot.Length + 1).Replace('\','/')
                     if ($relative -eq 'BRO_AI_Updater.exe') { return }
                     $oldFile = Join-Path $oldDir ($relative.Replace('/','\'))
