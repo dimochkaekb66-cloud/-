@@ -39,8 +39,9 @@ jobs:
           $installer = "$env:RUNNER_TEMP\cuda_${version}_windows_network.exe"
           $url = "https://developer.download.nvidia.com/compute/cuda/$version/network_installers/cuda_${version}_windows_network.exe"
           curl.exe -L --fail --retry 5 --retry-delay 3 $url -o $installer
-          # NVTX is required by PyTorch/Caffe2's CUDA::nvToolsExt target.
-          $packages = "nvcc_${short} cudart_${short} cublas_${short} cublas_dev_${short} thrust_${short} nvtx_${short}"
+          # PyTorch 2.3/Caffe2 requires the legacy NVTX 1.x library (nvToolsExt64_1.lib).
+          # CUDA 11.8 exposes this as nsight_nvtx_11.8; nvtx_11.8 is a different NVTX package.
+          $packages = "nvcc_${short} cudart_${short} cublas_${short} cublas_dev_${short} thrust_${short} nvtx_${short} nsight_nvtx_${short}"
           $process = Start-Process -FilePath $installer -ArgumentList "-s $packages" -Wait -PassThru -NoNewWindow
           if ($process.ExitCode -ne 0 -and $process.ExitCode -ne 3010) {
             Get-ChildItem "$env:ProgramFiles\NVIDIA Corporation\Installer2" -Filter "*.log" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 3 | ForEach-Object { Get-Content $_.FullName -Tail 80 }
