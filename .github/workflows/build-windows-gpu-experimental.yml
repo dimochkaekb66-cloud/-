@@ -39,15 +39,21 @@ jobs:
           $installer = "$env:RUNNER_TEMP\cuda_${version}_windows_network.exe"
           $url = "https://developer.download.nvidia.com/compute/cuda/$version/network_installers/cuda_${version}_windows_network.exe"
           curl.exe -L --fail --retry 5 --retry-delay 3 $url -o $installer
-          $packages = "nvcc_${short} cudart_${short} cudart_dev_${short} cublas_${short} cublas_dev_${short}"
+          $packages = "nvcc_${short} cudart_${short} cublas_${short} cublas_dev_${short} thrust_${short}"
           $process = Start-Process -FilePath $installer -ArgumentList "-s $packages" -Wait -PassThru -NoNewWindow
           if ($process.ExitCode -ne 0 -and $process.ExitCode -ne 3010) {
             Get-ChildItem "$env:ProgramFiles\NVIDIA Corporation\Installer2" -Filter "*.log" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 3 | ForEach-Object { Get-Content $_.FullName -Tail 80 }
             throw "CUDA Toolkit installation failed with exit code $($process.ExitCode)."
           }
           $cudaPath = "C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v$short"
-          if (!(Test-Path "$cudaPath\bin\nvcc.exe")) {
-            throw "nvcc was not installed at $cudaPath."
+          $requiredFiles = @(
+            "$cudaPath\bin\nvcc.exe",
+            "$cudaPath\include\cuda_runtime.h",
+            "$cudaPath\lib\x64\cudart.lib",
+            "$cudaPath\lib\x64\cublas.lib"
+          )
+          foreach ($requiredFile in $requiredFiles) {
+            if (!(Test-Path $requiredFile)) { throw "Required CUDA file was not installed: $requiredFile" }
           }
           "CUDA_PATH=$cudaPath" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "CUDA_PATH=$cudaPath" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
