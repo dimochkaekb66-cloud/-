@@ -181,7 +181,7 @@ jobs:
             $zipAsset = $latest.assets | Where-Object { $_.name -eq 'BRO_AI-Windows-x64.zip' } | Select-Object -First 1
             if ($zipAsset) {
               $oldZip = "$env:GITHUB_WORKSPACE\previous-release.zip"
-              Invoke-WebRequest -Headers $headers -Uri $zipAsset.browser_download_url -OutFile $oldZip
+              Invoke-WebRequest -Uri $zipAsset.browser_download_url -OutFile $oldZip
               $oldDir = "$env:GITHUB_WORKSPACE\previous-release"
               Expand-Archive -Path $oldZip -DestinationPath $oldDir -Force
 
