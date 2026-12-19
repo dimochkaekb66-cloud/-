@@ -193,7 +193,7 @@ jobs:
                   $packageRoot = "$env:GITHUB_WORKSPACE\package"
                   foreach ($file in (Get-ChildItem $packageRoot -File -Recurse)) {
                     $relative = $file.FullName.Substring($packageRoot.Length + 1).Replace('\','/')
-                    if ($relative -eq 'BRO_AI_Updater.exe') { return }
+                    if ($relative -eq 'BRO_AI_Updater.exe') { continue }
                     $oldFile = Join-Path $oldDir ($relative.Replace('/','\'))
                     $newHash = (Get-FileHash $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
                     $oldHash = if (Test-Path $oldFile) { (Get-FileHash $oldFile -Algorithm SHA256).Hash.ToLowerInvariant() } else { '' }
