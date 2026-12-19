@@ -67,6 +67,7 @@ if(BUILD_TESTING)
         Qt6::Gui
         Qt6::Network
     )
+    target_include_directories(bro_ai_web_policy_test PRIVATE include)
     add_test(NAME web_source_policy COMMAND bro_ai_web_policy_test)
 endif()
 
