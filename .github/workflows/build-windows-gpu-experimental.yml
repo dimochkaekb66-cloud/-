@@ -40,8 +40,9 @@ jobs:
           $url = "https://developer.download.nvidia.com/compute/cuda/$version/network_installers/cuda_${version}_windows_network.exe"
           curl.exe -L --fail --retry 5 --retry-delay 3 $url -o $installer
           $packages = "nvcc_${short} cudart_${short} cudart_dev_${short} cublas_${short} cublas_dev_${short}"
-          $process = Start-Process -FilePath $installer -ArgumentList "-s -n $packages" -Wait -PassThru -NoNewWindow
+          $process = Start-Process -FilePath $installer -ArgumentList "-s $packages" -Wait -PassThru -NoNewWindow
           if ($process.ExitCode -ne 0 -and $process.ExitCode -ne 3010) {
+            Get-ChildItem "$env:ProgramFiles\NVIDIA Corporation\Installer2" -Filter "*.log" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 3 | ForEach-Object { Get-Content $_.FullName -Tail 80 }
             throw "CUDA Toolkit installation failed with exit code $($process.ExitCode)."
           }
           $cudaPath = "C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v$short"
