@@ -1,6 +1,7 @@
 #include "bro/web_training.hpp"
 
 #include <QEventLoop>
+#include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -401,6 +402,10 @@ void WebTrainingWorker::run() {
             QString error;
             if (!fetchOnePage(manager, url, *source, pageText, error)) {
                 emit collectionFailed(error);
+                return;
+            }
+            if (stopRequested_.load()) {
+                emit collectionFailed(QStringLiteral("Сбор страниц остановлен."));
                 return;
             }
 
