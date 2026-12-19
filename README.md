@@ -50,6 +50,16 @@ Page text is untrusted data and cannot change the app policy. Preserve source UR
 
 **Training limitation:** the current character-level Transformer creates fresh random weights on every training run. If a checkpoint already exists, BRO AI asks before replacing it. This is not yet incremental fine-tuning or retrieval-based answering. Website collection is not equivalent to learning all facts on a site; only the selected pages are used. User-added hosts and videos are not included yet.
 
+## Using website training
+
+1. Open the **Источники** tab.
+2. Select one or more of the eight built-in sources.
+3. Leave the URL box empty to use one starter page per selected source, or paste exact HTTPS page URLs from the selected domains, one per line.
+4. Choose the number of training steps and click **Собрать страницы и начать обучение**.
+5. The collected text and source URLs are saved to `%LOCALAPPDATA%\\BRO_AI\\web_training.txt`; model training then starts.
+
+The first run may take longer while pages are fetched. A stop request takes effect after the current page request completes.
+
 ## Important limitations
 
 This is an experimental next-codepoint language model, not a ChatGPT replacement. It may generate incoherent text, especially with small datasets. The current build uses CPU LibTorch. It does not use a discrete GPU for acceleration.
