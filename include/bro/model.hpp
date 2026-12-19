@@ -85,8 +85,8 @@ struct TrainingConfig {
     int cpuThreads = 12;
     int profileId = 1;
     bool useGpu = true;
-    bool trainUntilTargetLoss = false;
-    double targetValidationLoss = 1.0;
+    bool trainUntilMaxErrors = false;
+    int64_t targetMaxValidationErrors = 1;
     int validationPatience = 3;
 };
 
@@ -98,11 +98,14 @@ struct TrainingResult {
     int completedSteps = 0;
     double smoothedLoss = 0.0;
     double validationLoss = 0.0;
+    int64_t validationErrors = 0;
+    int64_t validationTokens = 0;
     bool targetReached = false;
     bool usedGpu = false;
 };
 
-using ProgressCallback = std::function<void(int, int, double, double)>;
+using ProgressCallback =
+    std::function<void(int, int, double, double, int64_t, int64_t)>;
 
 TrainingResult trainModel(
     const QString& text,
