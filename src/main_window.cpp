@@ -1158,15 +1158,15 @@ void MainWindow::checkForUpdates() {
                 .filePath(QStringLiteral("BRO_AI_Updater.exe"));
             const bool hasUpdater = QFileInfo::exists(updaterPath);
             const QString prompt = hasUpdater
-                ? QStringLiteral("Доступна версия %1. Установлена %2.\\n\\n"
+                ? QStringLiteral("Доступна версия %1. Установлена %2.\n\n"
                                  "Обновлятор скачает только изменившиеся файлы, "
                                  "проверит их контрольные суммы и сохранит веса модели, чаты и базу знаний. "
-                                 "Для некоторых переходов может потребоваться полная установка.\\n\\n"
+                                 "Для некоторых переходов может потребоваться полная установка.\n\n"
                                  "Установить обновление?")
                       .arg(latest, QStringLiteral(BRO_AI_VERSION))
-                : QStringLiteral("Доступна версия %1. Установлена %2.\\n\\n"
+                : QStringLiteral("Доступна версия %1. Установлена %2.\n\n"
                                  "В этой версии ещё нет встроенного обновлятора. "
-                                 "Для первого обновления потребуется скачать полный ZIP.\\n\\n"
+                                 "Для первого обновления потребуется скачать полный ZIP.\n\n"
                                  "Открыть страницу загрузки?")
                       .arg(latest, QStringLiteral(BRO_AI_VERSION));
             const auto answer = QMessageBox::question(
