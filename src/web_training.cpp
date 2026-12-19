@@ -359,8 +359,11 @@ bool isAllowedWebUrl(
 
     const QUrl normalized = input.adjusted(QUrl::NormalizePathSegments);
     const QString path = normalized.path(QUrl::FullyEncoded);
-    if (path.contains(QStringLiteral("%5C"), Qt::CaseInsensitive)) {
-        return reject(QStringLiteral("Недопустимый символ в пути."));
+    const QRegularExpression dangerousPathEncoding(
+        QStringLiteral("%(?:2e|2f|5c|25|00)"),
+        QRegularExpression::CaseInsensitiveOption);
+    if (dangerousPathEncoding.match(path).hasMatch()) {
+        return reject(QStringLiteral("Запрещено кодирование разделителей или сегментов пути."));
     }
 
     for (const QString& prefix : source.allowedPathPrefixes) {
