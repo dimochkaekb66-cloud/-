@@ -700,22 +700,43 @@ bool cudaDeviceAvailable() {
 
             const torch::Device device(torch::kCUDA, 0);
             auto probe = BROAI(32, 64, 128, 2, 4);
+            auto cpuReference = BROAI(32, 64, 128, 2, 4);
+
+            // Compare GPU forward results with a CPU reference using identical weights.
+            auto cpuParameters = cpuReference->named_parameters();
+            for (const auto& parameter : probe->named_parameters()) {
+                cpuParameters[parameter.key()].copy_(parameter.value());
+            }
             probe->to(device);
 
-            const auto options = torch::TensorOptions()
+            const auto cpuOptions = torch::TensorOptions()
+                .dtype(torch::kLong)
+                .device(torch::kCPU);
+            const auto gpuOptions = torch::TensorOptions()
                 .dtype(torch::kLong)
                 .device(device);
-            const auto input = torch::randint(32, {2, 64}, options);
-            const auto target = torch::randint(32, {2, 64}, options);
+            const auto cpuInput = torch::randint(32, {2, 64}, cpuOptions);
+            const auto cpuTarget = torch::randint(32, {2, 64}, cpuOptions);
+            const auto gpuInput = cpuInput.to(device);
+            const auto gpuTarget = cpuTarget.to(device);
 
+            probe->eval();
+            cpuReference->eval();
+            const auto cpuLogits = cpuReference->forward(cpuInput);
+            const auto gpuLogits = probe->forward(gpuInput).to(torch::kCPU);
+            if (!torch::allclose(cpuLogits, gpuLogits, 1.0e-3, 1.0e-3)) {
+                return false;
+            }
+
+            probe->train();
             torch::optim::AdamW optimizer(
                 probe->parameters(),
                 torch::optim::AdamWOptions(1.0e-4));
             optimizer.zero_grad();
 
-            const auto logits = probe->forward(input);
+            const auto logits = probe->forward(gpuInput);
             const auto loss = torch::nn::functional::cross_entropy(
-                logits.reshape({-1, 32}), target.reshape({-1}));
+                logits.reshape({-1, 32}), gpuTarget.reshape({-1}));
             if (!torch::isfinite(loss).item<bool>()) {
                 return false;
             }
