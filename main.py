@@ -139,6 +139,14 @@ class MainWindow(QMainWindow):
     def make_training_tab(self):
         page = QWidget()
         layout = QVBoxLayout(page)
+        layout.setContentsMargins(25, 22, 25, 24)
+        layout.setSpacing(14)
+        title = QLabel("Обучение BRO AI")
+        title.setObjectName("pageTitle")
+        subtitle = QLabel("Добавляй тексты и следи за прогрессом обучения.")
+        subtitle.setObjectName("sectionHint")
+        layout.addWidget(title)
+        layout.addWidget(subtitle)
         intro = QLabel(
             "BRO AI создаёт собственные случайные веса и учится предсказывать следующий символ "
             "в твоих TXT-файлах. Это обучение с нуля, а не подключение готовой модели."
