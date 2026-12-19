@@ -56,13 +56,30 @@ jobs:
             if (!(Test-Path $requiredFile)) { throw "Required CUDA file was not installed: $requiredFile" }
           }
           "CUDA_PATH=$cudaPath" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-          "CUDA_PATH=$cudaPath" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          "$cudaPath\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
           "CUDAToolkit_ROOT=$cudaPath" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: Configure MSVC developer environment
         uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: amd64
+
+      - name: Verify Windows build tools and PATH
+        shell: pwsh
+        run: |
+          $requiredCommands = @("cl.exe", "cmake.exe", "curl.exe")
+          foreach ($commandName in $requiredCommands) {
+            $command = Get-Command $commandName -ErrorAction SilentlyContinue
+            if (!$command) {
+              throw "Required command is missing from PATH after MSVC setup: $commandName"
+            }
+            Write-Host "[PASS] $commandName -> $($command.Source)"
+          }
+          $system32 = Join-Path $env:WINDIR "System32"
+          if (($env:PATH -split ';') -notcontains $system32) {
+            throw "Windows System32 was lost from PATH after MSVC setup."
+          }
+          Write-Host "[PASS] Windows System32 remains on PATH"
 
       - name: Install Ninja
         shell: pwsh
@@ -72,14 +89,32 @@ jobs:
           $ninjaZip = "$env:RUNNER_TEMP\ninja-win.zip"
           New-Item -ItemType Directory -Force -Path $ninjaDir | Out-Null
           $ninjaUrl = "https://github.com/ninja-build/ninja/releases/download/v$ninjaVersion/ninja-win.zip"
-          curl.exe -L --fail --retry 5 --retry-delay 3 $ninjaUrl -o $ninjaZip
+          $downloaded = $false
+          for ($attempt = 1; $attempt -le 5; $attempt++) {
+            try {
+              Invoke-WebRequest -Uri $ninjaUrl -OutFile $ninjaZip -MaximumRedirection 10
+              $downloaded = $true
+              break
+            } catch {
+              if ($attempt -eq 5) { throw }
+              Write-Warning "Ninja download attempt $attempt failed: $($_.Exception.Message)"
+              Start-Sleep -Seconds (3 * $attempt)
+            }
+          }
+          if (!$downloaded -or !(Test-Path $ninjaZip) -or (Get-Item $ninjaZip).Length -lt 100000) {
+            throw "Ninja release archive was not downloaded correctly."
+          }
           Expand-Archive -Path $ninjaZip -DestinationPath $ninjaDir -Force
           $ninjaExe = Join-Path $ninjaDir "ninja.exe"
           if (!(Test-Path $ninjaExe)) {
             throw "Ninja executable was not found after extracting the official release."
           }
           "$ninjaDir" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
-          & $ninjaExe --version
+          $installedVersion = (& $ninjaExe --version).Trim()
+          if ($LASTEXITCODE -ne 0 -or $installedVersion -ne $ninjaVersion) {
+            throw "Unexpected Ninja version: $installedVersion"
+          }
+          Write-Host "[PASS] Ninja $installedVersion"
       - name: Download CUDA-enabled LibTorch 2.3.0
         shell: pwsh
         run: |
