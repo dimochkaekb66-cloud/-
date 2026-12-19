@@ -66,7 +66,20 @@ jobs:
 
       - name: Install Ninja
         shell: pwsh
-        run: choco install ninja --no-progress -y
+        run: |
+          $ninjaVersion = "1.12.1"
+          $ninjaDir = "$env:RUNNER_TEMP\ninja"
+          $ninjaZip = "$env:RUNNER_TEMP\ninja-win.zip"
+          New-Item -ItemType Directory -Force -Path $ninjaDir | Out-Null
+          $ninjaUrl = "https://github.com/ninja-build/ninja/releases/download/v$ninjaVersion/ninja-win.zip"
+          curl.exe -L --fail --retry 5 --retry-delay 3 $ninjaUrl -o $ninjaZip
+          Expand-Archive -Path $ninjaZip -DestinationPath $ninjaDir -Force
+          $ninjaExe = Join-Path $ninjaDir "ninja.exe"
+          if (!(Test-Path $ninjaExe)) {
+            throw "Ninja executable was not found after extracting the official release."
+          }
+          "$ninjaDir" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          & $ninjaExe --version
       - name: Download CUDA-enabled LibTorch 2.3.0
         shell: pwsh
         run: |
