@@ -273,6 +273,7 @@ QWidget* MainWindow::createTrainingPage() {
         QStringLiteral("Вычислительное ядро: C++ / LibTorch · CPU (GPU-обучение в Windows пока недоступно) · %1 потоков")
             .arg(cpuThreadCount()), page);
     engineInfo->setObjectName(QStringLiteral("muted"));
+    engineInfo->setWordWrap(true);
     auto* modelInfo = new QLabel(
         QStringLiteral("Базовая конфигурация модели: %1 слоёв · %2 dim · %3 голов · контекст %4 · batch %5")
             .arg(kLayers).arg(kEmbedding).arg(kHeads).arg(kBlockSize).arg(kBatchSize),
