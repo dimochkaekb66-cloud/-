@@ -21,6 +21,7 @@ class QListWidget;
 class QProgressBar;
 class QPushButton;
 class QSpinBox;
+class QDoubleSpinBox;
 class QTabWidget;
 class QTextBrowser;
 class QNetworkAccessManager;
@@ -42,7 +43,9 @@ public:
 
 signals:
     void progressChanged(int step, int total, double trainingLoss, double validationLoss);
-    void trainingFinished(int steps, double trainingLoss, double validationLoss);
+    void trainingFinished(
+        int steps, double trainingLoss, double validationLoss,
+        bool targetReached, bool usedGpu);
     void trainingFailed(const QString& message);
 
 protected:
@@ -129,6 +132,9 @@ private:
     QLabel* powerProfileInfoLabel_ = nullptr;
     QComboBox* powerProfileCombo_ = nullptr;
     QSpinBox* cpuThreadsInput_ = nullptr;
+    QCheckBox* useGpuCheck_ = nullptr;
+    QCheckBox* untilTargetCheck_ = nullptr;
+    QDoubleSpinBox* targetLossInput_ = nullptr;
     QPushButton* addFilesButton_ = nullptr;
     QPushButton* startButton_ = nullptr;
     QPushButton* stopButton_ = nullptr;
