@@ -17,6 +17,7 @@ QTabBar::tab:selected {
     border: 1px solid #2d4265;
 }
 QTabBar::tab:hover:!selected { background: #141f33; color: #dce8f8; }
+QWidget#sidebar { background-color: #111a2b; border: 1px solid #202f48; border-radius: 16px; }
 QPushButton {
     background: #1a2941; color: #e8f0fc;
     border: 1px solid #2a3d5d; border-radius: 10px;
