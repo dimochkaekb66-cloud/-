@@ -464,7 +464,7 @@ TrainingResult trainModel(
 
     if (config.trainUntilMaxErrors && validationStarts.empty()) {
         throw std::invalid_argument(
-            "Для режима «до целевого loss» нужен достаточно большой TXT, "
+            "Для режима ограничения ошибок нужен достаточно длинный TXT, "
             "чтобы отделить проверочную выборку. Добавь больше текста или отключи этот режим.");
     }
 
