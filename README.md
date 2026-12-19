@@ -90,6 +90,8 @@ Setup overview for the experimental package:
 3. Extract the separate GPU ZIP. Run BRO_AI.exe through scripts/run-zluda.ps1 from the CUDA-for-AMD-Windows folder, passing the full path to BRO_AI.exe.
 4. In BRO AI, confirm that the training tab reports a tested CUDA-compatible GPU and select **Использовать GPU**. During training, the device label must say GPU; otherwise the run is using CPU.
 
+The GPU CI workflow installs only the CUDA compiler/runtime/cuBLAS components and builds with the MSVC developer environment plus Ninja; it deliberately avoids the CUDA Visual Studio Integration installer component, which can fail on hosted Windows runners. This build-system workaround does not change the required local AMD/ZLUDA runtime.
+
 A successful GPU detection check alone is not proof of correct computations. The app's startup probe exercises the same major LibTorch operations used by training, but the actual Chekhov corpus run still needs to be validated on the user's machine. ZLUDA is incomplete; keep the CPU package as a fallback. The Windows compatibility project documents unsupported CUDA features and asks users to report numerical or runtime failures.
 
 ## Differential updates
