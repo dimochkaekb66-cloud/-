@@ -26,6 +26,7 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QProgressBar>
+#include <QProcess>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSaveFile>
@@ -1153,15 +1154,54 @@ void MainWindow::checkForUpdates() {
         } else if (QVersionNumber::compare(available, installed) > 0) {
             const QString url = object.value(QStringLiteral("html_url")).toString(
                 QStringLiteral("https://github.com/dimochkaekb66-cloud/-/releases"));
+            const QString updaterPath = QDir(QApplication::applicationDirPath())
+                .filePath(QStringLiteral("BRO_AI_Updater.exe"));
+            const bool hasUpdater = QFileInfo::exists(updaterPath);
+            const QString prompt = hasUpdater
+                ? QStringLiteral("Доступна версия %1. Установлена %2.\\n\\n"
+                                 "Обновлятор скачает только изменившиеся файлы, "
+                                 "проверит их контрольные суммы и сохранит веса модели, чаты и базу знаний. "
+                                 "Для некоторых переходов может потребоваться полная установка.\\n\\n"
+                                 "Установить обновление?")
+                      .arg(latest, QStringLiteral(BRO_AI_VERSION))
+                : QStringLiteral("Доступна версия %1. Установлена %2.\\n\\n"
+                                 "В этой версии ещё нет встроенного обновлятора. "
+                                 "Для первого обновления потребуется скачать полный ZIP.\\n\\n"
+                                 "Открыть страницу загрузки?")
+                      .arg(latest, QStringLiteral(BRO_AI_VERSION));
             const auto answer = QMessageBox::question(
                 this,
                 QStringLiteral("Доступно обновление BRO AI"),
-                QStringLiteral("Доступна версия %1. Установлена %2.\nОткрыть страницу загрузки?")
-                    .arg(latest, QStringLiteral(BRO_AI_VERSION)),
+                prompt,
                 QMessageBox::Yes | QMessageBox::No,
                 QMessageBox::Yes);
             if (answer == QMessageBox::Yes) {
-                QDesktopServices::openUrl(QUrl(url));
+                if (hasUpdater) {
+                    QStringList arguments{
+                        QStringLiteral("--repo"),
+                        QStringLiteral("dimochkaekb66-cloud/-"),
+                        QStringLiteral("--install-dir"),
+                        QApplication::applicationDirPath(),
+                        QStringLiteral("--installed-version"),
+                        QStringLiteral(BRO_AI_VERSION),
+                        QStringLiteral("--parent-pid"),
+#ifdef Q_OS_WIN
+                        QString::number(static_cast<quint32>(GetCurrentProcessId()))
+#else
+                        QStringLiteral("0")
+#endif
+                    };
+                    if (QProcess::startDetached(
+                            updaterPath, arguments, QApplication::applicationDirPath())) {
+                        QApplication::quit();
+                        return;
+                    }
+                    QMessageBox::warning(
+                        this, QStringLiteral("Обновление BRO AI"),
+                        QStringLiteral("Не удалось запустить BRO_AI_Updater.exe."));
+                } else {
+                    QDesktopServices::openUrl(QUrl(url));
+                }
             }
         } else {
             QMessageBox::information(
