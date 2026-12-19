@@ -1,25 +1,23 @@
-BRO AI — NATIVE C++ TEST PLAN
+BRO AI — NATIVE C++ TEST PLAN 0.10.0
 
 The Windows GitHub Actions workflow checks:
-1. Validate the embedded built-in source registry and security limits.
-2. Configure the application with CMake, Qt 6 and LibTorch.
-3. Compile the native C++20 desktop application.
-4. Test native model training, checkpoint save/reload and generation.
-5. Test the web source policy: HTTPS only, exact approved host, approved path,
-   no subdomains, no credentials and no non-standard ports.
-6. Package BRO_AI.exe, required Qt/LibTorch DLLs and the source registry.
+1. Validate the built-in eight-host website allowlist and fixed safety caps.
+2. Configure Qt 6 and CPU LibTorch with CMake.
+3. Compile the native BRO_AI.exe and BRO_AI_Updater.exe.
+4. Train a small native model, save and reload its checkpoint, and generate text.
+5. Verify the selected profile's architecture is stored and restored from a checkpoint.
+6. Verify all four power profile configurations and RAM recommendations.
+7. Package the application, updater, Qt/LibTorch DLLs and source catalogue.
+8. Build an update manifest. The 0.10.0 release bootstraps the updater; later releases can create per-file differential assets against the previous release.
 
-Web-training limits in 0.9.0:
-- Only the eight embedded built-in hosts are allowed.
-- Only explicitly supplied URLs or one configured seed URL per selected host are fetched.
-- No crawling or following page links.
-- HTTPS only; exact host and path checks are repeated on redirects.
-- Same-host redirects only, maximum 3.
-- HTML/XHTML only; no JavaScript execution, cookies, file downloads, uploads or shell.
-- Maximum 10 pages, 2 MiB response per page, 250,000 extracted characters per page,
-  and 1,000,000 characters for one collection job.
-- Collected text and source URLs are stored locally in web_training.txt.
+Power presets:
+- Economy: 4 layers / 192 embedding / context 192 / batch 4 / 8 GB RAM recommended.
+- Balanced: 6 layers / 256 embedding / context 256 / batch 8 / 16 GB RAM recommended.
+- PRO: 8 layers / 320 embedding / context 384 / batch 8 / 16 GB RAM recommended.
+- Maximum: 10 layers / 384 embedding / context 512 / batch 8 / 32 GB RAM recommended.
 
-The native Transformer still starts with randomly initialized weights for each training run.
-The application warns before replacing an existing checkpoint. It does not yet resume/fine-tune
-existing weights or claim that this small character-level model becomes a capable general assistant.
+GPU note:
+- This Windows build uses CPU LibTorch.
+- AMD RX 9060 XT is listed in the ROCm/PyTorch Windows hardware matrix, but current AMD Windows documentation still lists no ML training support for that stack. GPU training is therefore not advertised as available.
+
+The character-level model trains from randomly initialized weights on each run. More layers and longer context increase compute requirements but do not guarantee better language quality.
