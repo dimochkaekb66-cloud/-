@@ -47,19 +47,23 @@ jobs:
             throw "CUDA Toolkit installation failed with exit code $($process.ExitCode)."
           }
           $cudaPath = "C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v$short"
+          # The CUDA 11.8 installer places the legacy Nsight NVTX files outside CUDA_PATH.
+          $nvToolsExtRoot = "$env:ProgramFiles\NVIDIA Corporation\NvToolsExt"
           $requiredFiles = @(
             "$cudaPath\bin\nvcc.exe",
             "$cudaPath\include\cuda_runtime.h",
             "$cudaPath\lib\x64\cudart.lib",
             "$cudaPath\lib\x64\cublas.lib",
-            "$cudaPath\lib\x64\nvToolsExt64_1.lib",
-            "$cudaPath\bin\nvToolsExt64_1.dll"
+            "$nvToolsExtRoot\lib\x64\nvToolsExt64_1.lib",
+            "$nvToolsExtRoot\bin\x64\nvToolsExt64_1.dll"
           )
           foreach ($requiredFile in $requiredFiles) {
-            if (!(Test-Path $requiredFile)) { throw "Required CUDA file was not installed: $requiredFile" }
+            if (!(Test-Path $requiredFile)) { throw "Required CUDA/NVTX file was not installed: $requiredFile" }
           }
           "CUDA_PATH=$cudaPath" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "NVTOOLSEXT_PATH=$nvToolsExtRoot" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "$cudaPath\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          "$nvToolsExtRoot\bin\x64" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
           "CUDAToolkit_ROOT=$cudaPath" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: Configure MSVC developer environment
@@ -162,7 +166,7 @@ jobs:
           Copy-Item $exe -Destination $package
           Copy-Item $updaterExe -Destination $package
           Copy-Item "$env:LIBTORCH_ROOT\lib\*.dll" -Destination $package
-          Copy-Item "$env:CUDA_PATH\bin\nvToolsExt64_1.dll" -Destination $package
+          Copy-Item "$env:NVTOOLSEXT_PATH\bin\x64\nvToolsExt64_1.dll" -Destination $package
           $config = "$env:GITHUB_WORKSPACE\build\config"
           if (!(Test-Path "$config\web_sources.json")) {
             throw "BRO AI source registry was not packaged by CMake."
