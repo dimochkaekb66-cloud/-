@@ -22,6 +22,40 @@ jobs:
       - name: Get source
         uses: actions/checkout@v4
 
+      - name: Validate built-in web source registry
+        shell: pwsh
+        run: |
+          $registry = Get-Content 'config/web_sources.json' -Raw | ConvertFrom-Json
+          if ($registry.schema_version -ne 1) { throw 'Unsupported web source registry schema.' }
+          if ($registry.web_reader_enabled -ne $false) { throw 'The web reader must remain disabled until implemented.' }
+          if (!$registry.security.https_only -or !$registry.security.allow_exact_hosts_only) {
+            throw 'The web source registry must require HTTPS and exact host matching.'
+          }
+          if ($registry.security.allow_subdomains -or $registry.security.downloads_allowed -or
+              $registry.security.uploads_allowed -or $registry.security.execute_page_scripts -or
+              $registry.security.execute_downloaded_files -or $registry.security.shell_commands_allowed) {
+            throw 'A dangerous web capability is enabled in the source registry.'
+          }
+          $seen = @{}
+          foreach ($source in $registry.built_in_sources) {
+            if ([string]::IsNullOrWhiteSpace($source.id) -or
+                [string]::IsNullOrWhiteSpace($source.host) -or
+                [string]::IsNullOrWhiteSpace($source.url)) {
+              throw 'A built-in source is missing its id, host or URL.'
+            }
+            if ($source.host.Contains('*')) { throw "Wildcard host is forbidden: $($source.host)" }
+            if ($seen.ContainsKey($source.id)) { throw "Duplicate source id: $($source.id)" }
+            $seen[$source.id] = $true
+            $uri = [System.Uri]$source.url
+            if ($uri.Scheme -ne 'https' -or $uri.Host -ne $source.host) {
+              throw "Source URL must use HTTPS and match its exact host: $($source.id)"
+            }
+            if ($source.allowed_path_prefixes.Count -lt 1) {
+              throw "Source needs at least one path prefix: $($source.id)"
+            }
+          }
+          if ($registry.built_in_sources.Count -lt 1) { throw 'No built-in web sources were configured.' }
+
       - name: Install Qt for native Windows
         uses: jurplel/install-qt-action@v4
         with:
@@ -69,6 +103,9 @@ jobs:
           }
           Copy-Item $exe -Destination $package
           Copy-Item "$env:LIBTORCH_ROOT\lib\*.dll" -Destination $package
+          $config = "$env:GITHUB_WORKSPACE\build\Release\config"
+          if (!(Test-Path "$config\web_sources.json")) { throw "BRO AI source registry was not packaged by CMake." }
+          Copy-Item $config -Destination $package -Recurse -Force
           & "$env:QT_ROOT_DIR\bin\windeployqt.exe" --release --compiler-runtime --dir $package "$package\BRO_AI.exe"
           @"
           BRO AI — Native C++ Edition
@@ -79,6 +116,8 @@ jobs:
 
           Local data is stored in %LOCALAPPDATA%\BRO_AI.
           The native model checkpoint is bro_ai_cpp.pt.
+          The built-in web source catalog is in config\web_sources.json.
+          Web reading is not active in this version; training still uses TXT files only.
           "@ | Set-Content -Path "$package\README.txt" -Encoding UTF8
           Compress-Archive -Path "$package\*" -DestinationPath "$env:GITHUB_WORKSPACE\BRO_AI-Windows-x64.zip" -CompressionLevel Optimal
           Get-Item "$env:GITHUB_WORKSPACE\BRO_AI-Windows-x64.zip" | Format-List Name,Length,FullName
