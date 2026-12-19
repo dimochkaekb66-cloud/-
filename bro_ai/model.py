@@ -51,7 +51,7 @@ class Block(nn.Module):
 
 
 class BROAI(nn.Module):
-    """Небольшой GPT-подобный Transformer, инициализированный с нуля."""
+    """Legacy Python reference model. The desktop app now uses bro_ai._bro_native (C++/LibTorch)."""
     def __init__(self, vocab_size, block_size=128, n_embd=128, n_layer=4, n_head=4, dropout=0.1):
         super().__init__()
         self.vocab_size = vocab_size

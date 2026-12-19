@@ -11,8 +11,11 @@ from PySide6.QtWidgets import (
     QMessageBox, QProgressBar, QSpinBox, QSplitter, QFrame
 )
 
-from bro_ai.storage import load_chats, save_chats, MODEL_FILE, CORPUS_FILE
-from bro_ai.training import train_model, load_model, reply
+from bro_ai.storage import (
+    load_chats, save_chats, MODEL_FILE as LEGACY_MODEL_FILE,
+    NATIVE_MODEL_FILE as MODEL_FILE, CORPUS_FILE,
+)
+from bro_ai.training import train_model, load_model, reply, ENGINE_INFO
 from bro_ai.update import check_latest_release
 from bro_ai.version import APP_VERSION
 from bro_ai.theme import APP_STYLE
@@ -146,11 +149,15 @@ class MainWindow(QMainWindow):
         title.setObjectName("pageTitle")
         subtitle = QLabel("Добавляй тексты и следи за прогрессом обучения.")
         subtitle.setObjectName("sectionHint")
+        engine_info = QLabel(f"Вычислительное ядро: {ENGINE_INFO}")
+        engine_info.setObjectName("muted")
         layout.addWidget(title)
         layout.addWidget(subtitle)
+        layout.addWidget(engine_info)
         intro = QLabel(
             "BRO AI создаёт собственные случайные веса и учится предсказывать следующий символ "
-            "в твоих TXT-файлах. Это обучение с нуля, а не подключение готовой модели."
+            "в твоих TXT-файлах. Вычисления выполняет нативный C++-движок на LibTorch. "
+            "Это обучение с нуля, а не подключение готовой модели."
         )
         intro.setWordWrap(True)
         intro.setObjectName("sectionHint")
@@ -256,15 +263,20 @@ class MainWindow(QMainWindow):
         if MODEL_FILE.exists():
             try:
                 self.model, self.stoi, self.itos = load_model(MODEL_FILE)
-                self.status.setText("●  Модель загружена")
+                self.status.setText("●  C++-модель загружена")
                 self.status.setProperty("offline", "false")
                 self.status.style().unpolish(self.status)
                 self.status.style().polish(self.status)
             except Exception as exc:
-                self.status.setText(f"Ошибка загрузки модели: {exc}")
+                self.status.setText(f"Ошибка загрузки C++-модели: {exc}")
                 self.status.setProperty("offline", "true")
                 self.status.style().unpolish(self.status)
                 self.status.style().polish(self.status)
+        elif LEGACY_MODEL_FILE.exists():
+            self.status.setText("○  Старая Python-модель сохранена — нужна тренировка C++")
+            self.status.setProperty("offline", "true")
+            self.status.style().unpolish(self.status)
+            self.status.style().polish(self.status)
 
     def refresh_chat_list(self):
         self.chat_list.clear()
@@ -361,6 +373,13 @@ class MainWindow(QMainWindow):
             text = CORPUS_FILE.read_text(encoding="utf-8")
         if not text:
             QMessageBox.information(self, "BRO AI", "Сначала добавь TXT-файлы.")
+            return
+        if ENGINE_INFO == "C++ engine unavailable":
+            QMessageBox.critical(
+                self, "C++-движок не загружен",
+                "Нативный движок BRO AI не найден. Переустанови приложение "
+                "из официальной Windows-сборки."
+            )
             return
         self.start_btn.setEnabled(False)
         self.train_btn.setEnabled(False)

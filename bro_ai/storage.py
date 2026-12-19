@@ -15,7 +15,10 @@ def _get_data_dir() -> Path:
 
 DATA_DIR = _get_data_dir()
 CHATS_FILE = DATA_DIR / "chats.json"
+
+# Legacy Python checkpoint is intentionally kept intact during the C++ migration.
 MODEL_FILE = DATA_DIR / "bro_ai.pt"
+NATIVE_MODEL_FILE = DATA_DIR / "bro_ai_cpp.pt"
 CORPUS_FILE = DATA_DIR / "training.txt"
 
 
