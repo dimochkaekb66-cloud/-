@@ -1,7 +1,9 @@
 #include "bro/main_window.hpp"
 #include "bro/version.hpp"
+#include "bro/web_training.hpp"
 
 #include <QApplication>
+#include <QCheckBox>
 #include <QCloseEvent>
 #include <QDesktopServices>
 #include <QDir>
@@ -10,6 +12,8 @@
 #include <QFileInfo>
 #include <QFrame>
 #include <QHBoxLayout>
+#include <QGridLayout>
+#include <QGroupBox>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -21,6 +25,7 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QProgressBar>
+#include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSaveFile>
 #include <QSignalBlocker>
@@ -138,7 +143,12 @@ MainWindow::MainWindow(QWidget* parent)
 
 MainWindow::~MainWindow() {
     if (trainingWorker_ && trainingWorker_->isRunning()) {
-        trainingWorker_->requestStop();        trainingWorker_->wait();
+        trainingWorker_->requestStop();
+        trainingWorker_->wait();
+    }
+    if (webWorker_ && webWorker_->isRunning()) {
+        webWorker_->requestStop();
+        webWorker_->wait();
     }
 }
 
@@ -313,112 +323,310 @@ QWidget* MainWindow::createTrainingPage() {
 QWidget* MainWindow::createSourcesPage() {
     auto* page = new QWidget(this);
     auto* layout = new QVBoxLayout(page);
-    layout->setContentsMargins(26, 24, 26, 24);
-    layout->setSpacing(14);
+    layout->setContentsMargins(26, 20, 26, 20);
+    layout->setSpacing(10);
 
-    auto* title = new QLabel(QStringLiteral("Базовые источники BRO AI"), page);
+    auto* title = new QLabel(QStringLiteral("Обучение с сайтов"), page);
     title->setObjectName(QStringLiteral("pageTitle"));
     auto* subtitle = new QLabel(
-        QStringLiteral("Встроенный каталог разрешённых источников для будущего веб-модуля. "
-                       "Автоматическое чтение сайтов и обучение по ним пока не включены."),
+        QStringLiteral("BRO AI загружает только страницы из встроенного списка. "
+                       "Автоматического обхода ссылок нет: обрабатываются только выбранные стартовые страницы."),
         page);
     subtitle->setWordWrap(true);
     subtitle->setObjectName(QStringLiteral("sectionHint"));
 
-    auto* list = new QTextBrowser(page);
-    list->setOpenLinks(false);
-    list->setOpenExternalLinks(false);
-    list->setFrameShape(QFrame::NoFrame);
+    QString registryError;
+    webSources_ = loadWebSourceRules(
+        QStringLiteral(":/config/web_sources.json"), &registryError);
 
-    const QString registryPath = QDir(QApplication::applicationDirPath()).filePath(
-        QStringLiteral("config/web_sources.json"));
-    QFile registry(registryPath);
+    auto* sourceGroup = new QGroupBox(QStringLiteral("Разрешённые сайты"), page);
+    auto* sourceGrid = new QGridLayout(sourceGroup);
+    webSourceChecks_.clear();
+    for (int index = 0; index < webSources_.size(); ++index) {
+        const auto& source = webSources_[index];
+        auto* check = new QCheckBox(
+            QStringLiteral("%1  (%2)").arg(source.name, source.host), sourceGroup);
+        check->setProperty("sourceId", source.id);
+        check->setToolTip(source.host);
+        if (source.id == QStringLiteral("wikipedia_ru") ||
+            source.id == QStringLiteral("mdn_web_docs")) {
+            check->setChecked(true);
+        }
+        sourceGrid->addWidget(check, index / 2, index % 2);
+        webSourceChecks_.push_back(check);
+    }
+    if (webSources_.isEmpty()) {
+        auto* errorLabel = new QLabel(registryError, sourceGroup);
+        errorLabel->setWordWrap(true);
+        sourceGrid->addWidget(errorLabel, 0, 0);
+    }
+
+    auto* urlLabel = new QLabel(
+        QStringLiteral("Адреса страниц (необязательно, по одному на строку)"), page);
+    urlLabel->setObjectName(QStringLiteral("muted"));
+    webUrlInput_ = new QPlainTextEdit(page);
+    webUrlInput_->setMaximumHeight(86);
+    webUrlInput_->setPlaceholderText(
+        QStringLiteral("Например:\n"
+                       "https://ru.wikipedia.org/wiki/JavaScript\n"
+                       "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide\n\n"
+                       "Оставь пустым — возьмём по одной стартовой странице каждого выбранного сайта."));
+
+    auto* optionsRow = new QHBoxLayout();
+    optionsRow->addWidget(new QLabel(QStringLiteral("Шагов обучения:"), page));
+    webStepsInput_ = new QSpinBox(page);
+    webStepsInput_->setRange(50, 20000);
+    webStepsInput_->setValue(1200);
+    optionsRow->addWidget(webStepsInput_);
+    optionsRow->addStretch();
+    auto* limitsLabel = new QLabel(
+        QStringLiteral("До 10 страниц · до 1 000 000 символов · только HTML"),
+        page);
+    limitsLabel->setObjectName(QStringLiteral("muted"));
+    optionsRow->addWidget(limitsLabel);
+
+    auto* buttons = new QHBoxLayout();
+    webStartButton_ = new QPushButton(
+        QStringLiteral("Собрать страницы и начать обучение"), page);
+    webStartButton_->setObjectName(QStringLiteral("primaryButton"));
+    webStopButton_ = new QPushButton(QStringLiteral("Остановить сбор"), page);
+    webStopButton_->setObjectName(QStringLiteral("subtleButton"));
+    webStopButton_->setEnabled(false);
+    connect(webStartButton_, &QPushButton::clicked,
+            this, &MainWindow::startWebsiteTraining);
+    connect(webStopButton_, &QPushButton::clicked,
+            this, &MainWindow::stopWebsiteTraining);
+    buttons->addWidget(webStartButton_, 1);
+    buttons->addWidget(webStopButton_);
+
+    webProgress_ = new QProgressBar(page);
+    webProgress_->setRange(0, 10);
+    webProgress_->setValue(0);
+    webProgress_->setFormat(QStringLiteral("Загружено страниц: %v/%m"));
+    webStatusLabel_ = new QLabel(
+        webSources_.isEmpty()
+            ? QStringLiteral("Не удалось загрузить встроенный список сайтов.")
+            : QStringLiteral("Выбери сайты и нажми «Собрать страницы и начать обучение»."),
+        page);
+    webStatusLabel_->setWordWrap(true);
+    webStatusLabel_->setObjectName(QStringLiteral("muted"));
+
+    auto* catalogue = new QTextBrowser(page);
+    catalogue->setOpenLinks(false);
+    catalogue->setOpenExternalLinks(false);
+    catalogue->setFrameShape(QFrame::NoFrame);
+    catalogue->setMaximumHeight(160);
+
+    QFile registry(QStringLiteral(":/config/web_sources.json"));
     QString html = QStringLiteral(
         "<html><body style='background:#141f2e;color:#e7edf7;"
-        "font-family:Segoe UI,Arial;padding:8px;'>");
-
-    if (!registry.open(QIODevice::ReadOnly)) {
-        html += QStringLiteral(
-            "<p style='color:#e9b18f'>Не найден config/web_sources.json. "
-            "Проверь, что папка config находится рядом с BRO_AI.exe.</p>");
-    } else {
+        "font-family:Segoe UI,Arial;padding:6px;'>");
+    if (registry.open(QIODevice::ReadOnly)) {
         QJsonParseError parseError;
         const QJsonDocument document = QJsonDocument::fromJson(registry.readAll(), &parseError);
-        if (parseError.error != QJsonParseError::NoError || !document.isObject()) {
-            html += QStringLiteral(
-                "<p style='color:#e9b18f'>Файл каталога источников содержит некорректный JSON.</p>");
-        } else {
-            const QJsonObject root = document.object();
-            const QJsonArray sources = root.value(QStringLiteral("built_in_sources")).toArray();
-
+        if (parseError.error == QJsonParseError::NoError && document.isObject()) {
+            const QJsonArray sources = document.object()
+                .value(QStringLiteral("built_in_sources")).toArray();
             for (const auto& sourceValue : sources) {
-                if (!sourceValue.isObject()) {
-                    continue;
-                }
                 const QJsonObject source = sourceValue.toObject();
                 const QString name = source.value(QStringLiteral("name")).toString();
                 const QString host = source.value(QStringLiteral("host")).toString();
                 const QString category = source.value(QStringLiteral("category")).toString();
                 const QString purpose = source.value(QStringLiteral("purpose")).toString();
-                const QString url = source.value(QStringLiteral("url")).toString();
-                const QString reuseNote = source.value(QStringLiteral("reuse_note")).toString();
-
-                QString card = QStringLiteral(
-                    "<div style='background:#19263a;border:1px solid #293a52;"
-                    "border-radius:8px;padding:12px;margin:10px 0;'>"
-                    "<b style='color:#ffffff'>%1</b><br>"
-                    "<span style='color:#77cdb5'>%2</span>"
-                    "<span style='color:#93a4bd'> · %3</span><br>"
-                    "<span>%4</span><br>"
-                    "<small style='color:#91a1b8'>%5</small><br>"
-                    "<small style='color:#d2b58d'>Условия материалов: %6</small>"
-                    "</div>");
-                card = card.arg(name.toHtmlEscaped())
-                    .arg(host.toHtmlEscaped())
-                    .arg(category.toHtmlEscaped())
-                    .arg(purpose.toHtmlEscaped())
-                    .arg(url.toHtmlEscaped())
-                    .arg(reuseNote.toHtmlEscaped());
-                html += card;
+                html += QStringLiteral(
+                    "<p style='margin:5px 0'><b>%1</b> "
+                    "<span style='color:#77cdb5'>%2</span> · %3<br>"
+                    "<small style='color:#91a1b8'>%4</small></p>")
+                    .arg(name.toHtmlEscaped(), host.toHtmlEscaped(),
+                         category.toHtmlEscaped(), purpose.toHtmlEscaped());
             }
-
-            const QJsonObject security = root.value(QStringLiteral("security")).toObject();
-            html += QStringLiteral(
-                "<h3 style='color:#ffffff'>Ограничения будущего веб-модуля</h3><ul>");
-            if (security.value(QStringLiteral("https_only")).toBool()) {
-                html += QStringLiteral("<li>Только HTTPS.</li>");
-            }
-            if (security.value(QStringLiteral("allow_exact_hosts_only")).toBool()) {
-                html += QStringLiteral("<li>Только точные разрешённые домены, без wildcard.</li>");
-            }
-            if (!security.value(QStringLiteral("allow_subdomains")).toBool(true)) {
-                html += QStringLiteral("<li>Субдомены автоматически не разрешаются.</li>");
-            }
-            if (!security.value(QStringLiteral("downloads_allowed")).toBool(true)) {
-                html += QStringLiteral("<li>Скачивание файлов запрещено.</li>");
-            }
-            if (!security.value(QStringLiteral("execute_downloaded_files")).toBool(true)) {
-                html += QStringLiteral("<li>Запуск скачанных файлов запрещён.</li>");
-            }
-            if (!security.value(QStringLiteral("shell_commands_allowed")).toBool(true)) {
-                html += QStringLiteral("<li>Команды Windows и shell запрещены.</li>");
-            }
-            if (security.value(QStringLiteral("treat_page_content_as_untrusted")).toBool()) {
-                html += QStringLiteral("<li>Текст страниц считается недоверенными данными, а не командами для BRO AI.</li>");
-            }
-            html += QStringLiteral("</ul><p style='color:#91a1b8'>"
-                "Это сохранённая политика проекта. Пока веб-модуль не реализован, "
-                "приложение не открывает и не загружает эти сайты автоматически.</p>");
         }
     }
-
-    html += QStringLiteral("</body></html>");
-    list->setHtml(html);
+    html += QStringLiteral(
+        "<p style='color:#d2b58d'>Ограничения: HTTPS, точный домен и разрешённый путь; "
+        "переходы по ссылкам не выполняются, редиректы перепроверяются. "
+        "Файлы, скрипты и команды Windows не запускаются.</p></body></html>");
+    catalogue->setHtml(html);
 
     layout->addWidget(title);
     layout->addWidget(subtitle);
-    layout->addWidget(list, 1);
+    layout->addWidget(sourceGroup);
+    layout->addWidget(urlLabel);
+    layout->addWidget(webUrlInput_);
+    layout->addLayout(optionsRow);
+    layout->addLayout(buttons);
+    layout->addWidget(webProgress_);
+    layout->addWidget(webStatusLabel_);
+    layout->addWidget(catalogue, 1);
     return page;
+}
+
+void MainWindow::startWebsiteTraining() {
+    if (webWorker_ && webWorker_->isRunning()) {
+        return;
+    }
+    if (trainingWorker_ && trainingWorker_->isRunning()) {
+        QMessageBox::information(
+            this, QStringLiteral("BRO AI"),
+            QStringLiteral("Дождись завершения текущего обучения."));
+        return;
+    }
+    if (webSources_.isEmpty()) {
+        QMessageBox::warning(
+            this, QStringLiteral("BRO AI"),
+            QStringLiteral("Встроенный список разрешённых сайтов недоступен."));
+        return;
+    }
+
+    QVector<WebSourceRule> selectedSources;
+    for (QCheckBox* check : webSourceChecks_) {
+        if (!check->isChecked()) {
+            continue;
+        }
+        const QString id = check->property("sourceId").toString();
+        for (const auto& source : webSources_) {
+            if (source.id == id) {
+                selectedSources.push_back(source);
+                break;
+            }
+        }
+    }
+    if (selectedSources.isEmpty()) {
+        QMessageBox::information(
+            this, QStringLiteral("BRO AI"),
+            QStringLiteral("Сначала выбери хотя бы один разрешённый сайт."));
+        return;
+    }
+
+    QStringList urls;
+    const QString manualText = webUrlInput_->toPlainText().trimmed();
+    if (manualText.isEmpty()) {
+        for (const auto& source : selectedSources) {
+            urls.append(source.defaultUrls);
+        }
+    } else {
+        const QStringList lines = manualText.split(
+            QLatin1Char('\n'), Qt::SkipEmptyParts);
+        for (const QString& line : lines) {
+            const QString rawUrl = line.trimmed();
+            if (rawUrl.isEmpty()) {
+                continue;
+            }
+            const QUrl url(rawUrl, QUrl::StrictMode);
+            bool matched = false;
+            for (const auto& source : selectedSources) {
+                if (isAllowedWebUrl(url, source)) {
+                    matched = true;
+                    break;
+                }
+            }
+            if (!matched) {
+                QMessageBox::warning(
+                    this, QStringLiteral("Адрес заблокирован"),
+                    QStringLiteral("Этот адрес не относится к выбранному встроенному сайту "
+                                   "или выходит за разрешённый путь:\n%1")
+                        .arg(rawUrl));
+                return;
+            }
+            const QString normalized = url.toString(QUrl::FullyEncoded);
+            if (!urls.contains(normalized)) {
+                urls.push_back(normalized);
+            }
+        }
+    }
+
+    if (urls.isEmpty() || urls.size() > 10) {
+        QMessageBox::warning(
+            this, QStringLiteral("BRO AI"),
+            QStringLiteral("За один запуск можно обработать от 1 до 10 страниц."));
+        return;
+    }
+
+    // The current trainer always initializes fresh weights. Warn before a web
+    // collection can replace an already trained checkpoint.
+    if (QFileInfo::exists(modelFilePath())) {
+        const auto answer = QMessageBox::warning(
+            this,
+            QStringLiteral("Текущая модель будет заменена"),
+            QStringLiteral("В текущей версии BRO AI каждое обучение создаёт модель с нуля. "
+                           "После сбора сайтов старые веса bro_ai_cpp.pt будут заменены.\n\n"
+                           "Продолжить?"),
+            QMessageBox::Yes | QMessageBox::No,
+            QMessageBox::No);
+        if (answer != QMessageBox::Yes) {
+            return;
+        }
+    }
+
+    webStartButton_->setEnabled(false);
+    webStopButton_->setEnabled(true);
+    webProgress_->setRange(0, urls.size());
+    webProgress_->setValue(0);
+    webStatusLabel_->setText(
+        QStringLiteral("Подключаюсь только к выбранным разрешённым страницам…"));
+
+    webWorker_ = new WebTrainingWorker(urls, selectedSources, this);
+
+    connect(webWorker_, &WebTrainingWorker::collectionProgress,
+            this, [this](int completed, int total, const QString& currentUrl) {
+        webProgress_->setRange(0, total);
+        webProgress_->setValue(completed);
+        webStatusLabel_->setText(
+            QStringLiteral("Получено страниц: %1/%2\n%3")
+                .arg(completed).arg(total).arg(currentUrl));
+    });
+
+    connect(webWorker_, &WebTrainingWorker::collectionFinished,
+            this, [this](const QString& corpus, const QStringList& citations) {
+        QSaveFile file(QDir(dataDirectory()).filePath(QStringLiteral("web_training.txt")));
+        if (!file.open(QIODevice::WriteOnly)) {
+            webStatusLabel_->setText(
+                QStringLiteral("Не удалось сохранить собранный текст: %1")
+                    .arg(file.errorString()));
+            return;
+        }
+        if (file.write(corpus.toUtf8()) < 0 || !file.commit()) {
+            webStatusLabel_->setText(
+                QStringLiteral("Не удалось сохранить собранный текст на диск."));
+            return;
+        }
+
+        trainingText_ = corpus;
+        filesLabel_->setText(
+            QStringLiteral("Веб-источников: %1 · Символов: %2 · Файл: web_training.txt")
+                .arg(citations.size()).arg(trainingText_.size()));
+        stepsInput_->setValue(webStepsInput_->value());
+        webStatusLabel_->setText(
+            QStringLiteral("Собрано страниц: %1. Текст сохранён. Запускаю обучение на вкладке «Обучение»…")
+                .arg(citations.size()));
+        startTraining();
+    });
+
+    connect(webWorker_, &WebTrainingWorker::collectionFailed,
+            this, [this](const QString& message) {
+        webStatusLabel_->setText(message);
+        QMessageBox::warning(
+            this, QStringLiteral("Сбор веб-страниц остановлен"), message);
+    });
+
+    connect(webWorker_, &QThread::finished,
+            webWorker_, &QObject::deleteLater);
+    connect(webWorker_, &QThread::finished, this, [this]() {
+        webWorker_ = nullptr;
+        webStartButton_->setEnabled(true);
+        webStopButton_->setEnabled(false);
+    });
+
+    webWorker_->start();
+}
+
+void MainWindow::stopWebsiteTraining() {
+    if (webWorker_ && webWorker_->isRunning()) {
+        webWorker_->requestStop();
+        webStopButton_->setEnabled(false);
+        webStatusLabel_->setText(
+            QStringLiteral("Останавливаю сбор после текущего запроса…"));
+    }
 }
 
 
@@ -856,6 +1064,10 @@ void MainWindow::closeEvent(QCloseEvent* event) {
     if (trainingWorker_ && trainingWorker_->isRunning()) {
         trainingWorker_->requestStop();
         trainingWorker_->wait();
+    }
+    if (webWorker_ && webWorker_->isRunning()) {
+        webWorker_->requestStop();
+        webWorker_->wait();
     }
     saveChats();
     event->accept();
