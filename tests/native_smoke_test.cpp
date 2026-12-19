@@ -29,7 +29,8 @@ int main(int argc, char* argv[]) {
     std::atomic_bool stopRequested{false};
     int progressUpdates = 0;
 
-    const auto config = bro::trainingConfigForPreset(0, bro::cpuThreadCount());
+    auto config = bro::trainingConfigForPreset(0, bro::cpuThreadCount());
+    config.useGpu = false;
     const auto result = bro::trainModel(
         text,
         checkpoint.toStdString(),
