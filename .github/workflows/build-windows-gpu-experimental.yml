@@ -31,14 +31,35 @@ jobs:
           setup-python: 'false'
           cache: true
 
-      - name: Install CUDA Toolkit 11.8 for CMake detection
-        uses: Jimver/cuda-toolkit@v0.2.36
-        id: cuda-toolkit
-        with:
-          cuda: '11.8.0'
-          method: network
-          sub-packages: '["nvcc","cudart","cudart_dev","cublas","cublas_dev","thrust","visual_studio_integration"]'
+      - name: Install CUDA Toolkit 11.8 compiler and libraries
+        shell: pwsh
+        run: |
+          $version = "11.8.0"
+          $short = "11.8"
+          $installer = "$env:RUNNER_TEMP\cuda_${version}_windows_network.exe"
+          $url = "https://developer.download.nvidia.com/compute/cuda/$version/network_installers/cuda_${version}_windows_network.exe"
+          curl.exe -L --fail --retry 5 --retry-delay 3 $url -o $installer
+          $packages = "nvcc_${short} cudart_${short} cudart_dev_${short} cublas_${short} cublas_dev_${short}"
+          $process = Start-Process -FilePath $installer -ArgumentList "-s -n $packages" -Wait -PassThru -NoNewWindow
+          if ($process.ExitCode -ne 0 -and $process.ExitCode -ne 3010) {
+            throw "CUDA Toolkit installation failed with exit code $($process.ExitCode)."
+          }
+          $cudaPath = "C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v$short"
+          if (!(Test-Path "$cudaPath\bin\nvcc.exe")) {
+            throw "nvcc was not installed at $cudaPath."
+          }
+          "CUDA_PATH=$cudaPath" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "CUDA_PATH=$cudaPath" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          "CUDAToolkit_ROOT=$cudaPath" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
+      - name: Configure MSVC developer environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+
+      - name: Install Ninja
+        shell: pwsh
+        run: choco install ninja --no-progress -y
       - name: Download CUDA-enabled LibTorch 2.3.0
         shell: pwsh
         run: |
@@ -55,31 +76,31 @@ jobs:
         shell: pwsh
         run: |
           $prefix = "$env:LIBTORCH_ROOT;$env:QT_ROOT_DIR"
-          cmake -S . -B build -A x64 -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON "-DCMAKE_PREFIX_PATH=$prefix"
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON "-DCMAKE_PREFIX_PATH=$prefix"
 
       - name: Compile CUDA-enabled application
-        run: cmake --build build --config Release --parallel 2
+        run: cmake --build build --parallel 2
 
       - name: Run CPU-safe tests against CUDA LibTorch
         shell: pwsh
         run: |
           $env:PATH = "$env:LIBTORCH_ROOT\lib;$env:QT_ROOT_DIR\bin;$env:PATH"
-          ctest --test-dir build -C Release --output-on-failure
+          ctest --test-dir build --output-on-failure
 
       - name: Package experimental GPU build
         shell: pwsh
         run: |
           $package = "$env:GITHUB_WORKSPACE\package-gpu"
           New-Item -ItemType Directory -Force -Path $package | Out-Null
-          $exe = "$env:GITHUB_WORKSPACE\build\Release\BRO_AI.exe"
-          $updaterExe = "$env:GITHUB_WORKSPACE\build\Release\BRO_AI_Updater.exe"
+          $exe = "$env:GITHUB_WORKSPACE\build\BRO_AI.exe"
+          $updaterExe = "$env:GITHUB_WORKSPACE\build\BRO_AI_Updater.exe"
           if (!(Test-Path $exe) -or !(Test-Path $updaterExe)) {
             throw "BRO AI executables were not created."
           }
           Copy-Item $exe -Destination $package
           Copy-Item $updaterExe -Destination $package
           Copy-Item "$env:LIBTORCH_ROOT\lib\*.dll" -Destination $package
-          $config = "$env:GITHUB_WORKSPACE\build\Release\config"
+          $config = "$env:GITHUB_WORKSPACE\build\config"
           if (!(Test-Path "$config\web_sources.json")) {
             throw "BRO AI source registry was not packaged by CMake."
           }
