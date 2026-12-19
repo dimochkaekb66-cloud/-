@@ -366,8 +366,11 @@ TrainingResult trainModel(
         config.layers < 2 || config.layers > 12 ||
         config.heads < 2 || config.heads > 16 ||
         config.embedding % config.heads != 0 ||
-        config.batchSize < 1 || config.batchSize > 16) {
-        throw std::invalid_argument("Недопустимая конфигурация мощности обучения.");
+        config.batchSize < 1 || config.batchSize > 16 ||
+        config.validationPatience < 1 || config.validationPatience > 20 ||
+        !std::isfinite(config.targetValidationLoss) ||
+        config.targetValidationLoss <= 0.0 || config.targetValidationLoss > 100.0) {
+        throw std::invalid_argument("Недопустимая конфигурация мощности или порога обучения.");
     }
 
     const auto sourceCodepoints = toCodepoints(text);
@@ -527,7 +530,8 @@ TrainingResult trainModel(
 
     if (!validationStarts.empty()) {
         validationLoss = evaluateModel(
-            model, validationData, validationStarts, config.blockSize, config.batchSize);
+            model, validationData, validationStarts,
+            config.blockSize, config.batchSize, device);
     }
 
     // Keep checkpoints portable: store weights on CPU regardless of the training device.
