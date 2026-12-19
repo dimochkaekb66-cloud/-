@@ -1,5 +1,6 @@
 import html
 import sys
+import math
 from pathlib import Path
 
 from PySide6.QtCore import QThread, Signal, QUrl
@@ -18,7 +19,7 @@ from bro_ai.theme import APP_STYLE
 
 
 class TrainerThread(QThread):
-    progress = Signal(int, int, float)
+    progress = Signal(int, int, float, float)
     done = Signal(int, float)
     failed = Signal(str)
 
@@ -35,7 +36,7 @@ class TrainerThread(QThread):
         try:
             result = train_model(
                 self.text, MODEL_FILE,
-                lambda step, total, loss: self.progress.emit(step, total, loss),
+                lambda step, total, loss, val_loss: self.progress.emit(step, total, loss, val_loss),
                 lambda: self._stop,
                 steps=self.steps
             )
@@ -161,7 +162,9 @@ class MainWindow(QMainWindow):
         self.progress = QProgressBar()
         self.loss_label = QLabel("Ожидание запуска обучения")
         self.loss_label.setObjectName("muted")
-        self.error_title = QLabel("Шкала ошибок модели (loss) — чем ниже, тем лучше")
+        self.validation_label = QLabel("Проверочная ошибка: ожидание обучения")
+        self.validation_label.setObjectName("muted")
+        self.error_title = QLabel("Сглаженная ошибка обучения (loss) — чем ниже, тем лучше")
         self.error_title.setObjectName("sectionHint")
         self.error_bar = QProgressBar()
         self.error_bar.setObjectName("lossBar")
@@ -169,8 +172,9 @@ class MainWindow(QMainWindow):
         self.error_bar.setValue(1000)
         self.error_bar.setFormat("Ошибка: ожидание обучения")
         self.error_bar.setToolTip(
-            "Показывает текущую ошибку предсказания следующего символа. "
-            "Это учебная метрика, а не процент правильных ответов."
+            "Показывает сглаженную ошибку предсказания следующего символа. "
+            "Проверочная ошибка считается на отдельной части TXT-файла. "
+            "Это не процент неправильных ответов."
         )
         self.train_btn = QPushButton("＋  Добавить TXT-файлы")
         self.train_btn.setObjectName("subtleButton")
@@ -193,6 +197,7 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.stop_btn)
         layout.addWidget(self.progress)
         layout.addWidget(self.loss_label)
+        layout.addWidget(self.validation_label)
         layout.addWidget(self.error_title)
         layout.addWidget(self.error_bar)
         layout.addStretch()
@@ -361,19 +366,32 @@ class MainWindow(QMainWindow):
         self.train_btn.setEnabled(False)
         self.stop_btn.setEnabled(True)
         self.progress.setValue(0)
+        self.loss_label.setText("Обучение запускается…")
+        self.validation_label.setText("Проверочная ошибка: рассчитывается…")
+        self.error_bar.setValue(1000)
+        self.error_bar.setFormat("Loss: рассчитывается…")
         self.thread = TrainerThread(text, self.steps.value())
         self.thread.progress.connect(self.on_progress)
         self.thread.done.connect(self.on_done)
         self.thread.failed.connect(self.on_failed)
         self.thread.start()
 
-    def on_progress(self, step, total, loss):
+    def on_progress(self, step, total, loss, val_loss):
         self.progress.setMaximum(total)
         self.progress.setValue(step)
-        self.loss_label.setText(f"Шаг: {step}/{total} | Ошибка (loss): {loss:.4f}")
-        # Чем меньше loss, тем меньше заполнение шкалы ошибок.
+        self.loss_label.setText(
+            f"Шаг: {step}/{total} | Сглаженный loss: {loss:.4f}"
+        )
+        if math.isfinite(val_loss):
+            self.validation_label.setText(
+                f"Проверочный loss: {val_loss:.4f} (отложенная часть текста)"
+            )
+        else:
+            self.validation_label.setText(
+                "Проверочный loss: нужно больше текста для отдельной проверки"
+            )
         self.error_bar.setValue(max(0, min(1000, int(loss * 100))))
-        self.error_bar.setFormat(f"Loss: {loss:.4f} — меньше = лучше")
+        self.error_bar.setFormat(f"Сглаженный loss: {loss:.4f} — меньше = лучше")
 
     def stop_training(self):
         if self.thread:
@@ -383,7 +401,7 @@ class MainWindow(QMainWindow):
     def on_done(self, steps, loss):
         self.finish_training()
         self.try_load_model()
-        QMessageBox.information(self, "BRO AI", f"Обучение завершено.\nШагов: {steps}\nПоследний loss: {loss:.4f}")
+        QMessageBox.information(self, "BRO AI", f"Обучение завершено.\nШагов: {steps}\nПоследний сглаженный loss: {loss:.4f}")
 
     def on_failed(self, message):
         self.finish_training()
