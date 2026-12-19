@@ -84,7 +84,7 @@ struct TrainingConfig {
     int64_t batchSize = kBatchSize;
     int cpuThreads = 12;
     int profileId = 1;
-    bool useGpu = true;
+    bool useGpu = false;
     bool trainUntilMaxErrors = false;
     int64_t targetMaxValidationErrors = 1;
     int validationPatience = 3;
