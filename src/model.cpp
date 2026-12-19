@@ -50,7 +50,8 @@ torch::TensorOptions cpuLongOptions() {
 std::pair<torch::Tensor, torch::Tensor> makeBatch(
     const torch::Tensor& source,
     const std::vector<int64_t>& starts,
-    int64_t blockSize) {
+    int64_t blockSize,
+    int64_t batchSize) {
 
     const int64_t batchSize = static_cast<int64_t>(starts.size());
     const auto contiguousSource = source.contiguous();
@@ -117,7 +118,7 @@ double evaluateModel(
     double weightedLoss = 0.0;
     int64_t tokenCount = 0;
 
-    constexpr size_t batchLimit = 16;
+    const size_t batchLimit = static_cast<size_t>(std::max<int64_t>(1, batchSize));
     for (size_t offset = 0; offset < starts.size(); offset += batchLimit) {
         const size_t end = std::min(starts.size(), offset + batchLimit);
         std::vector<int64_t> batchStarts(
@@ -448,7 +449,7 @@ TrainingResult trainModel(
 
         if (!validationStarts.empty() &&
             (completed % 100 == 0 || completed == steps)) {
-            validationLoss = evaluateModel(model, validationData, validationStarts, config.blockSize);
+            validationLoss = evaluateModel(model, validationData, validationStarts, config.blockSize, config.batchSize);
             model->train();
         }
 
