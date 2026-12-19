@@ -13,6 +13,7 @@ from bro_ai.storage import load_chats, save_chats, MODEL_FILE, CORPUS_FILE
 from bro_ai.training import train_model, load_model, reply
 from bro_ai.update import check_latest_release
 from bro_ai.version import APP_VERSION
+from bro_ai.theme import APP_STYLE
 
 
 class TrainerThread(QThread):
@@ -55,8 +56,9 @@ class UpdateCheckThread(QThread):
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("BRO AI — собственная нейросеть")
-        self.resize(980, 700)
+        self.setWindowTitle("BRO AI")
+        self.setMinimumSize(900, 650)
+        self.resize(1120, 760)
         self.chats = load_chats()
         self.current_chat = None
         self.model = self.stoi = self.itos = None
@@ -64,8 +66,9 @@ class MainWindow(QMainWindow):
         self.update_thread = None
 
         tabs = QTabWidget()
-        tabs.addTab(self.make_chat_tab(), "Чат")
-        tabs.addTab(self.make_training_tab(), "Обучение")
+        tabs.setDocumentMode(True)
+        tabs.addTab(self.make_chat_tab(), "  Чат  ")
+        tabs.addTab(self.make_training_tab(), "  Обучение  ")
         self.setCentralWidget(tabs)
         self.refresh_chat_list()
         self.try_load_model()
@@ -76,28 +79,46 @@ class MainWindow(QMainWindow):
         splitter = QSplitter()
 
         left = QWidget()
+        left.setObjectName("sidebar")
         left_layout = QVBoxLayout(left)
+        left_layout.setContentsMargins(15, 18, 15, 15)
+        brand = QLabel("BRO AI")
+        brand.setObjectName("brand")
+        brand_sub = QLabel("YOUR LOCAL AI")
+        brand_sub.setObjectName("brandSub")
+        section = QLabel("ТВОИ ДИАЛОГИ")
+        section.setObjectName("sectionHint")
+        left_layout.addWidget(brand)
+        left_layout.addWidget(brand_sub)
+        left_layout.addSpacing(15)
+        left_layout.addWidget(section)
         self.chat_list = QListWidget()
         self.chat_list.currentRowChanged.connect(self.select_chat)
-        new_btn = QPushButton("＋ Новый чат")
+        new_btn = QPushButton("＋  Новый чат")
+        new_btn.setObjectName("primaryButton")
         new_btn.clicked.connect(self.new_chat)
         left_layout.addWidget(new_btn)
         left_layout.addWidget(self.chat_list)
 
         right = QWidget()
         right_layout = QVBoxLayout(right)
-        self.status = QLabel("Модель не обучена. Перейди во вкладку «Обучение».")
-        self.update_btn = QPushButton("Проверить обновления")
+        self.status = QLabel("○  Модель не обучена")
+        self.status.setObjectName("statusPill")
+        self.update_btn = QPushButton("↻  Проверить обновления")
+        self.update_btn.setObjectName("subtleButton")
         self.update_btn.clicked.connect(self.check_for_updates)
         header = QHBoxLayout()
         header.addWidget(self.status, 1)
         header.addWidget(self.update_btn)
         self.chat_view = QTextEdit()
         self.chat_view.setReadOnly(True)
+        self.chat_view.setUndoRedoEnabled(False)
+        self.chat_view.setFrameShape(self.chat_view.Shape.NoFrame)
         self.prompt = QLineEdit()
         self.prompt.setPlaceholderText("Напиши сообщение BRO AI…")
         self.prompt.returnPressed.connect(self.send_message)
-        send_btn = QPushButton("Отправить")
+        send_btn = QPushButton("Отправить  ➤")
+        send_btn.setObjectName("primaryButton")
         send_btn.clicked.connect(self.send_message)
         row = QHBoxLayout()
         row.addWidget(self.prompt)
@@ -128,6 +149,7 @@ class MainWindow(QMainWindow):
         self.loss_label = QLabel("Шаги обучения: 0")
         self.error_title = QLabel("Шкала ошибок модели (loss) — чем ниже, тем лучше")
         self.error_bar = QProgressBar()
+        self.error_bar.setObjectName("lossBar")
         self.error_bar.setRange(0, 1000)
         self.error_bar.setValue(1000)
         self.error_bar.setFormat("Ошибка: ожидание обучения")
@@ -334,6 +356,8 @@ class MainWindow(QMainWindow):
 
 if __name__ == "__main__":
     app = QApplication(sys.argv)
+    app.setStyle("Fusion")
+    app.setStyleSheet(APP_STYLE)
     window = MainWindow()
     window.show()
     sys.exit(app.exec())
