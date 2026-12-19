@@ -29,10 +29,12 @@ int main(int argc, char* argv[]) {
     std::atomic_bool stopRequested{false};
     int progressUpdates = 0;
 
+    const auto config = bro::trainingConfigForPreset(1, bro::cpuThreadCount());
     const auto result = bro::trainModel(
         text,
         checkpoint.toStdString(),
         8,
+        config,
         [&progressUpdates](int, int, double, double) {
             ++progressUpdates;
         },
@@ -47,6 +49,15 @@ int main(int argc, char* argv[]) {
     const auto model = bro::loadModel(checkpoint.toStdString());
     const QString answer = bro::generateText(
         *model, QStringLiteral("Привет"), 12, 0.8, 20);
+
+    const auto economy = bro::trainingConfigForPreset(0, 4);
+    const auto pro = bro::trainingConfigForPreset(2, 8);
+    const auto maximum = bro::trainingConfigForPreset(3, 16);
+    if (economy.layers != 4 || pro.layers != 8 || maximum.layers != 10 ||
+        maximum.blockSize <= pro.blockSize || bro::recommendedRamGb(3) != 32) {
+        std::cerr << "Training profile configuration test failed\n";
+        return 4;
+    }
 
     if (answer.isEmpty()) {
         std::cerr << "Native generation returned an empty string\n";
