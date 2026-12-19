@@ -4,7 +4,6 @@
 #include "bro/web_training.hpp"
 
 #include <QMainWindow>
-#include "bro/model.hpp"
 #include <QThread>
 #include <QPair>
 #include <QString>
