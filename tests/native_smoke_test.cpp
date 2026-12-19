@@ -29,7 +29,7 @@ int main(int argc, char* argv[]) {
     std::atomic_bool stopRequested{false};
     int progressUpdates = 0;
 
-    const auto config = bro::trainingConfigForPreset(1, bro::cpuThreadCount());
+    const auto config = bro::trainingConfigForPreset(0, bro::cpuThreadCount());
     const auto result = bro::trainModel(
         text,
         checkpoint.toStdString(),
@@ -57,6 +57,11 @@ int main(int argc, char* argv[]) {
         maximum.blockSize <= pro.blockSize || bro::recommendedRamGb(3) != 32) {
         std::cerr << "Training profile configuration test failed\n";
         return 4;
+    }
+
+    if (model->network->blockSize != config.blockSize) {
+        std::cerr << "Dynamic architecture was not restored from checkpoint\n";
+        return 5;
     }
 
     if (answer.isEmpty()) {
