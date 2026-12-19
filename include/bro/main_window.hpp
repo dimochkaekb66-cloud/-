@@ -72,6 +72,7 @@ protected:
 private:
     QWidget* createChatPage();
     QWidget* createTrainingPage();
+    QWidget* createSourcesPage();
 
     void loadChats();
     void saveChats() const;
