@@ -269,7 +269,7 @@ QWidget* MainWindow::createTrainingPage() {
         page);
     subtitle->setObjectName(QStringLiteral("sectionHint"));
     auto* engineInfo = new QLabel(
-        QStringLiteral("Вычислительное ядро: C++ / LibTorch · CPU · %1 потоков")
+        QStringLiteral("Вычислительное ядро: C++ / LibTorch · CPU (GPU-обучение в Windows пока недоступно) · %1 потоков")
             .arg(cpuThreadCount()), page);
     engineInfo->setObjectName(QStringLiteral("muted"));
     auto* modelInfo = new QLabel(
@@ -433,7 +433,7 @@ QWidget* MainWindow::createSourcesPage() {
     auto* optionsRow = new QHBoxLayout();
     optionsRow->addWidget(new QLabel(QStringLiteral("Шагов обучения:"), page));
     webStepsInput_ = new QSpinBox(page);
-    webStepsInput_->setRange(50, 20000);
+    webStepsInput_->setRange(50, 100000);
     webStepsInput_->setValue(1200);
     optionsRow->addWidget(webStepsInput_);
     optionsRow->addStretch();
@@ -927,8 +927,28 @@ void MainWindow::startTraining() {
     if (trainingText_.isEmpty()) {
         QMessageBox::information(
             this, QStringLiteral("BRO AI"),
-            QStringLiteral("Сначала добавь TXT-файлы."));
+            QStringLiteral("Сначала добавь TXT-файлы или собери текст на вкладке «Источники»."));
         return;
+    }
+
+    const int selectedProfile = powerProfileCombo_ ? powerProfileCombo_->currentIndex() : 1;
+    const int totalRam = installedRamGb();
+    const int requiredRam = recommendedRamGb(selectedProfile);
+    if (totalRam > 0 && totalRam < requiredRam) {
+        const auto answer = QMessageBox::warning(
+            this,
+            QStringLiteral("Мало оперативной памяти для этого профиля"),
+            QStringLiteral("Профиль «%1» рекомендуется запускать с %2 ГБ RAM. "
+                           "На этом ПК обнаружено %3 ГБ. Обучение может замедлиться "
+                           "из-за файла подкачки или завершиться нехваткой памяти.\n\nПродолжить?")
+                .arg(trainingPresetName(selectedProfile))
+                .arg(requiredRam)
+                .arg(totalRam),
+            QMessageBox::Yes | QMessageBox::No,
+            QMessageBox::No);
+        if (answer != QMessageBox::Yes) {
+            return;
+        }
     }
 
     addFilesButton_->setEnabled(false);
