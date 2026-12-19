@@ -1,2 +1,2 @@
 #pragma once
-#define BRO_AI_VERSION "0.6.0"
+#define BRO_AI_VERSION "0.7.0"

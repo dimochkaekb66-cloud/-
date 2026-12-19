@@ -4,12 +4,17 @@ The Windows GitHub Actions workflow performs the following checks:
 1. Configure the application with CMake, Qt 6 and LibTorch.
 2. Compile the native C++20 desktop application.
 3. Build and run the native model smoke test.
-4. Train for a small number of steps.
-5. Save and reload a C++ LibTorch checkpoint.
+4. Train for a small number of steps with the current 0.7.0 model configuration.
+5. Save and reload a C++ LibTorch checkpoint including architecture settings.
 6. Generate a short text continuation from the reloaded model.
 7. Package the application with Qt and LibTorch DLLs.
 
-The test report is considered successful only when the GitHub Actions run completes successfully.
-The first Windows build may reveal compiler or LibTorch API compatibility issues that must be fixed before a release is published.
+Current 0.7.0 model configuration:
+- 6 Transformer layers
+- Embedding dimension 256
+- 8 attention heads
+- 256 codepoints context
+- Batch size 8
 
+The test report is considered successful only when the GitHub Actions run completes successfully.
 This is a small experimental next-codepoint language model, not a ChatGPT replacement.

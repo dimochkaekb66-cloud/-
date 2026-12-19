@@ -234,6 +234,11 @@ QWidget* MainWindow::createTrainingPage() {
         QStringLiteral("Вычислительное ядро: C++ / LibTorch · CPU · %1 потоков")
             .arg(cpuThreadCount()), page);
     engineInfo->setObjectName(QStringLiteral("muted"));
+    auto* modelInfo = new QLabel(
+        QStringLiteral("Transformer: %1 слоёв · %2 dim · %3 голов · контекст %4 · batch %5")
+            .arg(kLayers).arg(kEmbedding).arg(kHeads).arg(kBlockSize).arg(kBatchSize),
+        page);
+    modelInfo->setObjectName(QStringLiteral("muted"));
     auto* intro = new QLabel(
         QStringLiteral("Модель создаёт случайные веса и обучается предсказывать следующий символ. "
                        "Вся математика модели и обучение выполняются нативным C++-кодом."),
@@ -289,6 +294,7 @@ QWidget* MainWindow::createTrainingPage() {
     layout->addWidget(title);
     layout->addWidget(subtitle);
     layout->addWidget(engineInfo);
+    layout->addWidget(modelInfo);
     layout->addWidget(intro);
     layout->addWidget(filesLabel_);
     layout->addLayout(stepsRow);

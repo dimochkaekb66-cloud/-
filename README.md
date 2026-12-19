@@ -13,11 +13,22 @@ The desktop application is written in C++20. It uses Qt 6 Widgets for the interf
 - Saved chat history and local model checkpoint.
 - No Qwen, Llama, Gemma, Ollama or downloaded pretrained model weights.
 
+## Model configuration 0.7.0
+
+- Transformer layers: 6
+- Embedding dimension: 256
+- Attention heads: 8
+- Context length: 256 codepoints
+- Batch size: 8
+- CPU threads: detected from the host processor using LibTorch
+
+This configuration is a moderate increase from 0.6.0 and is intended for desktop CPUs such as Ryzen 7 5700X with 16 GB RAM. Larger dimensions increase compute and memory use; they do not guarantee lower training time or better language ability without sufficient training data.
+
 ## Important limitations
 
-This is an experimental small language model, not a ChatGPT replacement. It learns next-codepoint prediction and may generate incoherent text, especially with small datasets. The current build uses CPU LibTorch. It does not use the RX 9060 XT for GPU acceleration.
+This is an experimental next-codepoint language model, not a ChatGPT replacement. It may generate incoherent text, especially with small datasets. The current build uses CPU LibTorch. It does not use a discrete GPU for acceleration.
 
-The old Python checkpoint bro_ai.pt is not overwritten. The native C++ model is stored separately as bro_ai_cpp.pt and needs to be trained once because the checkpoint formats differ.
+The old Python checkpoint bro_ai.pt and the 0.6.0 native checkpoint are not overwritten. The new architecture is stored in the native C++ checkpoint bro_ai_cpp.pt. The checkpoint records the architecture configuration so the matching model shape is restored when loaded. Train the 0.7.0 model once to create a checkpoint with the new architecture.
 
 ## Windows build
 

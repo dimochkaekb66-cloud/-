@@ -14,11 +14,12 @@
 
 namespace bro {
 
-constexpr int64_t kBlockSize = 128;
-constexpr int64_t kEmbedding = 128;
-constexpr int64_t kLayers = 4;
-constexpr int64_t kHeads = 4;
-constexpr int64_t kBatchSize = 16;
+// Balanced next-step architecture for a Ryzen 7 5700X (8C/16T) and 16 GB RAM.
+constexpr int64_t kBlockSize = 256;
+constexpr int64_t kEmbedding = 256;
+constexpr int64_t kLayers = 6;
+constexpr int64_t kHeads = 8;
+constexpr int64_t kBatchSize = 8;
 
 struct CausalSelfAttentionImpl final : torch::nn::Module {
     CausalSelfAttentionImpl(int64_t embedding, int64_t heads, int64_t blockSize);
