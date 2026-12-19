@@ -689,7 +689,47 @@ int configureCpuThreads(int requestedThreads) {
 }
 
 bool cudaDeviceAvailable() {
-    return torch::cuda::is_available();
+    // CUDA device enumeration alone is not enough for ZLUDA compatibility.
+    // Probe the exact operations used by BRO AI: embeddings, attention matmul,
+    // layer norm, GELU, dropout, cross-entropy, autograd and AdamW.
+    static const bool available = []() {
+        try {
+            if (!torch::cuda::is_available()) {
+                return false;
+            }
+
+            const torch::Device device(torch::kCUDA, 0);
+            auto probe = BROAI(32, 64, 128, 2, 4);
+            probe->to(device);
+
+            const auto options = torch::TensorOptions()
+                .dtype(torch::kLong)
+                .device(device);
+            const auto input = torch::randint(32, {2, 64}, options);
+            const auto target = torch::randint(32, {2, 64}, options);
+
+            torch::optim::AdamW optimizer(
+                probe->parameters(),
+                torch::optim::AdamWOptions(1.0e-4));
+            optimizer.zero_grad();
+
+            const auto logits = probe->forward(input);
+            const auto loss = torch::nn::functional::cross_entropy(
+                logits.reshape({-1, 32}), target.reshape({-1}));
+            if (!torch::isfinite(loss).item<bool>()) {
+                return false;
+            }
+
+            loss.backward();
+            torch::nn::utils::clip_grad_norm_(probe->parameters(), 1.0);
+            optimizer.step();
+            return std::isfinite(loss.item<double>());
+        } catch (...) {
+            return false;
+        }
+    }();
+
+    return available;
 }
 
 TrainingConfig trainingConfigForPreset(int profileId, int cpuThreads) {
