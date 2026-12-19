@@ -76,7 +76,7 @@ The training tab exposes four CPU profiles:
 
 CPU thread count is selectable up to the number of logical processors detected. The app warns before starting a profile whose recommended RAM is above the detected physical RAM. More compute does not guarantee better language quality; data quality and training steps remain essential. The checkpoint stores the chosen architecture, so generation uses the same context length after reloading.
 
-The **Учиться до целевого числа ошибок** mode removes the fixed step limit. It evaluates top-1 next-codepoint predictions on a held-out validation sample and stops only after the configured maximum error count is met on three consecutive checks (checks occur every 100 training steps). The default is one incorrect character prediction. This is a strict target and may never be reached on a large or varied corpus; training can always be stopped manually. This count is not the same as cross-entropy loss and is not a count of misspelled words or incorrect answers to questions.
+The **Учиться до целевого числа ошибок** mode removes the fixed step limit. It evaluates top-1 next-codepoint predictions on a held-out validation sample and stops only after the configured maximum error count is met on three consecutive checks (checks occur every 100 training steps). The default is one incorrect character prediction. This is a strict target and may never be reached on a large or varied corpus; the validation check samples up to 128 context windows, so the exact number of compared predictions depends on the selected context size. Training can always be stopped manually. This count is not the same as cross-entropy loss and is not a count of misspelled words or incorrect answers to questions.
 
 ## Experimental AMD GPU build
 
