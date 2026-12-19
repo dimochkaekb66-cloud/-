@@ -3,9 +3,9 @@ from setuptools import setup
 from torch.utils.cpp_extension import BuildExtension, CppExtension
 
 if os.name == "nt":
-    compile_args = ["/O2", "/std:c++17"]
+    compile_args = ["/O2", "/std:c++20"]
 else:
-    compile_args = ["-O3", "-std=c++17"]
+    compile_args = ["-O3", "-std=c++20"]
 
 setup(
     name="bro-ai-native",
