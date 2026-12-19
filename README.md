@@ -13,7 +13,7 @@ The desktop application is written in C++20. It uses Qt 6 Widgets for the interf
 - Saved chat history and local model checkpoint.
 - No Qwen, Llama, Gemma, Ollama or downloaded pretrained model weights.
 
-## Model configuration 0.7.0
+## Default model configuration (Balanced profile)
 
 - Transformer layers: 6
 - Embedding dimension: 256
@@ -64,7 +64,7 @@ The first run may take longer while pages are fetched. A stop request takes effe
 
 This is an experimental next-codepoint language model, not a ChatGPT replacement. It may generate incoherent text, especially with small datasets. The current build uses CPU LibTorch. It does not use a discrete GPU for acceleration.
 
-The old Python checkpoint bro_ai.pt and the 0.6.0 native checkpoint are not overwritten. The new architecture is stored in the native C++ checkpoint bro_ai_cpp.pt. The checkpoint records the architecture configuration so the matching model shape is restored when loaded. Training runs currently start from fresh random weights; BRO AI warns before replacing an existing checkpoint.
+The old Python checkpoint `bro_ai.pt` is separate and is not converted automatically. The native C++ model is stored in `%LOCALAPPDATA%\\BRO_AI\\bro_ai_cpp.pt`; the checkpoint records its architecture and vocabulary. Each new training run starts with fresh random weights rather than fine-tuning the previous model, and BRO AI asks before replacing an existing native checkpoint.
 
 ## Training power profiles 0.10.0
 
@@ -80,13 +80,13 @@ AMD RX 9060 XT is supported by AMD's current ROCm/PyTorch Windows compatibility 
 
 ## Differential updates
 
-The package includes `BRO_AI_Updater.exe`. The app checks GitHub Releases and starts the updater when available. It downloads only changed files listed in the signed-by-checksum release manifest, verifies SHA-256, stages replacements next to the app, and rolls back already-replaced files if a later replacement fails. It never writes to the user-data folder `%LOCALAPPDATA%\\BRO_AI`.
+The package includes `BRO_AI_Updater.exe`. The app checks GitHub Releases and starts the updater when available. It downloads only changed files listed in the SHA-256-verified release manifest, verifies SHA-256, stages replacements next to the app, and rolls back already-replaced files if a later replacement fails. It never writes to the user-data folder `%LOCALAPPDATA%\\BRO_AI`.
 
 The first 0.10.0 install is the updater bootstrap and still requires the full ZIP once. Later releases can publish compact per-file patches based on the last installed release. If the baseline version does not match or no safe patch exists, the updater opens the full installer page instead.
 
 ## Windows build
 
-The GitHub Actions workflow installs Qt, downloads the official CPU LibTorch C++ distribution, configures CMake, compiles the native C++ app and runs native model and website-policy tests. It then packages BRO_AI.exe with its required Qt and LibTorch DLLs.
+The GitHub Actions workflow installs Qt, downloads the official CPU LibTorch C++ distribution, configures CMake, compiles the native C++ app and runs native model and website-policy tests. It then packages BRO_AI.exe, BRO_AI_Updater.exe and their required Qt and LibTorch DLLs.
 
 Download BRO_AI-Windows-x64.zip from the latest GitHub Release or Actions artifact. Extract the archive and double-click BRO_AI.exe. No Python installation is required.
 
