@@ -389,7 +389,8 @@ QWidget* MainWindow::createSourcesPage() {
     title->setObjectName(QStringLiteral("pageTitle"));
     auto* subtitle = new QLabel(
         QStringLiteral("BRO AI загружает только страницы из встроенного списка. "
-                       "Автоматического обхода ссылок нет: обрабатываются только выбранные стартовые страницы."),
+                       "Автоматического обхода ссылок нет: обрабатываются только выбранные стартовые страницы. "
+                       "Профиль мощности выбери заранее на вкладке «Обучение»."),
         page);
     subtitle->setWordWrap(true);
     subtitle->setObjectName(QStringLiteral("sectionHint"));
