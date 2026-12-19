@@ -7,7 +7,6 @@
 #include <QComboBox>
 #include <QCloseEvent>
 #include <QDesktopServices>
-#include <QDoubleSpinBox>
 #include <QDir>
 #include <QFile>
 #include <QFileDialog>
@@ -1021,7 +1020,7 @@ void MainWindow::startTraining() {
     lossProgress_->setValue(1000);
     lossProgress_->setFormat(QStringLiteral("Loss: рассчитывается…"));
     lossLabel_->setText(QStringLiteral("Обучение запускается…"));
-    validationLabel_->setText(QStringLiteral("Проверочный loss: рассчитывается…"));
+    validationLabel_->setText(QStringLiteral("Проверка точности: рассчитывается…"));
 
     TrainingConfig trainingConfig = trainingConfigForPreset(
         powerProfileCombo_ ? powerProfileCombo_->currentIndex() : 1,
@@ -1073,7 +1072,7 @@ void MainWindow::startTraining() {
                     .arg(validationLoss, 0, 'f', 4)
                     .arg(metricText)
                     .arg(trainUntilTarget
-                        ? QStringLiteral(" · цель ≤ %1 (3 проверки подряд)")
+                        ? QStringLiteral(" · цель: не больше %1 ошибок (3 проверки подряд)")
                               .arg(targetErrorsInput_->value())
                         : QString()));
         } else {
@@ -1091,7 +1090,7 @@ void MainWindow::startTraining() {
         loadCurrentModel();
 
         QString message = targetReached
-            ? QStringLiteral("Целевой уровень достигнут.\nПроверочный loss держался ниже порога 3 проверки подряд.")
+            ? QStringLiteral("Цель достигнута: число ошибок не выше заданного лимита на проверке 3 раза подряд.")
             : (trainUntilTarget
                 ? QStringLiteral("Обучение остановлено вручную до достижения порога.")
                 : QStringLiteral("Обучение завершено по числу шагов."));
