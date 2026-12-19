@@ -1,3 +1,4 @@
+import html
 import sys
 from pathlib import Path
 
@@ -6,7 +7,7 @@ from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QLabel,
     QPushButton, QTextEdit, QLineEdit, QFileDialog, QTabWidget, QListWidget,
-    QMessageBox, QProgressBar, QSpinBox, QSplitter
+    QMessageBox, QProgressBar, QSpinBox, QSplitter, QFrame
 )
 
 from bro_ai.storage import load_chats, save_chats, MODEL_FILE, CORPUS_FILE
@@ -104,6 +105,7 @@ class MainWindow(QMainWindow):
         right_layout = QVBoxLayout(right)
         self.status = QLabel("○  Модель не обучена")
         self.status.setObjectName("statusPill")
+        self.status.setProperty("offline", "true")
         self.update_btn = QPushButton("↻  Проверить обновления")
         self.update_btn.setObjectName("subtleButton")
         self.update_btn.clicked.connect(self.check_for_updates)
@@ -111,9 +113,10 @@ class MainWindow(QMainWindow):
         header.addWidget(self.status, 1)
         header.addWidget(self.update_btn)
         self.chat_view = QTextEdit()
+        self.chat_view.setObjectName("chatView")
         self.chat_view.setReadOnly(True)
         self.chat_view.setUndoRedoEnabled(False)
-        self.chat_view.setFrameShape(self.chat_view.Shape.NoFrame)
+        self.chat_view.setFrameShape(QFrame.Shape.NoFrame)
         self.prompt = QLineEdit()
         self.prompt.setPlaceholderText("Напиши сообщение BRO AI…")
         self.prompt.returnPressed.connect(self.send_message)
@@ -233,9 +236,15 @@ class MainWindow(QMainWindow):
         if MODEL_FILE.exists():
             try:
                 self.model, self.stoi, self.itos = load_model(MODEL_FILE)
-                self.status.setText("BRO AI загружена. Можно общаться.")
+                self.status.setText("●  Модель загружена")
+                self.status.setProperty("offline", "false")
+                self.status.style().unpolish(self.status)
+                self.status.style().polish(self.status)
             except Exception as exc:
-                self.status.setText(f"Не удалось загрузить модель: {exc}")
+                self.status.setText(f"Ошибка загрузки модели: {exc}")
+                self.status.setProperty("offline", "true")
+                self.status.style().unpolish(self.status)
+                self.status.style().polish(self.status)
 
     def refresh_chat_list(self):
         self.chat_list.clear()
@@ -258,10 +267,34 @@ class MainWindow(QMainWindow):
 
     def render_chat(self):
         self.chat_view.clear()
-        if not self.current_chat:
+        if not self.current_chat or not self.current_chat.get("messages"):
+            self.chat_view.setHtml(
+                '<h2 style="color:#f1f5fb;">Добро пожаловать в BRO AI</h2>'
+                '<p style="color:#8d9bb2;">Твой локальный ИИ-проект. Напиши сообщение, '
+                'чтобы начать диалог. Если модель ещё не обучена, открой вкладку '
+                '«Обучение» и загрузи TXT-файлы.</p>'
+            )
             return
+
         for item in self.current_chat.get("messages", []):
-            self.chat_view.append(f"<b>{item['role']}:</b> {item['text']}")
+            role = str(item.get("role", ""))
+            message = html.escape(str(item.get("text", ""))).replace("\\n", "<br>")
+            if role == "Ты":
+                self.chat_view.append(
+                    '<p align="right"><span style="color:#9db7dc;">ТЫ</span><br>'
+                    '<span style="background-color:#24446f; color:#ffffff;">&nbsp; '
+                    f'{message} &nbsp;</span></p>'
+                )
+            else:
+                self.chat_view.append(
+                    '<p align="left"><span style="color:#77cdb5;">BRO AI</span><br>'
+                    '<span style="background-color:#19263a; color:#e6edf7;">&nbsp; '
+                    f'{message} &nbsp;</span></p>'
+                )
+        cursor = self.chat_view.textCursor()
+        cursor.movePosition(cursor.MoveOperation.End)
+        self.chat_view.setTextCursor(cursor)
+        self.chat_view.ensureCursorVisible()
 
     def send_message(self):
         text = self.prompt.text().strip()
