@@ -484,7 +484,7 @@ std::shared_ptr<NativeModel> loadModel(const std::string& checkpointPath) {
 }
 
 QString generateText(
-    const NativeModel& nativeModel,
+    NativeModel& nativeModel,
     const QString& prompt,
     int maxNewTokens,
     double temperature,

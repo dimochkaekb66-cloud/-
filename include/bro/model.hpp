@@ -93,7 +93,7 @@ TrainingResult trainModel(
 std::shared_ptr<NativeModel> loadModel(const std::string& checkpointPath);
 
 QString generateText(
-    const NativeModel& model,
+    NativeModel& model,
     const QString& prompt,
     int maxNewTokens = 220,
     double temperature = 0.8,
