@@ -14,6 +14,7 @@
 #include <QVariant>
 
 #include <algorithm>
+#include <exception>
 #include <utility>
 
 namespace bro {
@@ -252,7 +253,17 @@ QVector<WebSourceRule> loadWebSourceRules(
         !security.value(QStringLiteral("execute_downloaded_files")).toBool(true) &&
         !security.value(QStringLiteral("shell_commands_allowed")).toBool(true) &&
         security.value(QStringLiteral("treat_page_content_as_untrusted")).toBool(false) &&
-        !security.value(QStringLiteral("page_content_can_override_policy")).toBool(true);
+        !security.value(QStringLiteral("page_content_can_override_policy")).toBool(true) &&
+        !security.value(QStringLiteral("follow_page_links")).toBool(true) &&
+        security.value(QStringLiteral("allow_only_html_content")).toBool(false) &&
+        security.value(QStringLiteral("max_pages_per_job")).toInt(0) >= 1 &&
+        security.value(QStringLiteral("max_pages_per_job")).toInt(kMaximumPagesPerJob + 1) <= kMaximumPagesPerJob &&
+        security.value(QStringLiteral("max_response_bytes_per_page")).toInt(0) > 0 &&
+        security.value(QStringLiteral("max_response_bytes_per_page")).toInt(kMaximumResponseBytes + 1) <= kMaximumResponseBytes &&
+        security.value(QStringLiteral("max_extracted_characters_per_page")).toInt(0) > 0 &&
+        security.value(QStringLiteral("max_extracted_characters_per_page")).toInt(kMaximumPageCharacters + 1) <= kMaximumPageCharacters &&
+        security.value(QStringLiteral("max_extracted_characters_per_job")).toInt(0) > 0 &&
+        security.value(QStringLiteral("max_extracted_characters_per_job")).toInt(kMaximumCorpusCharacters + 1) <= kMaximumCorpusCharacters;
 
     if (!safePolicy) {
         setError(error, QStringLiteral("Политика безопасности веб-обучения некорректна."));
@@ -337,8 +348,9 @@ bool isAllowedWebUrl(
     if (input.host().compare(source.host, Qt::CaseInsensitive) != 0) {
         return reject(QStringLiteral("Домен отсутствует в выбранном встроенном списке."));
     }
-    if (!input.userName().isEmpty() || !input.password().isEmpty() || input.hasFragment()) {
-        return reject(QStringLiteral("Адрес с логином, паролем или фрагментом запрещён."));
+    if (!input.userName().isEmpty() || !input.password().isEmpty() ||
+        input.hasFragment() || input.hasQuery()) {
+        return reject(QStringLiteral("Адрес с логином, паролем, фрагментом или query-параметрами запрещён."));
     }
     const int port = input.port(-1);
     if (port != -1 && port != 443) {
@@ -434,6 +446,11 @@ void WebTrainingWorker::run() {
             if (index + 1 < urls_.size()) {
                 QThread::msleep(750);
             }
+        }
+
+        if (stopRequested_.load()) {
+            emit collectionFailed(QStringLiteral("Сбор страниц остановлен."));
+            return;
         }
 
         if (corpus.size() < 500) {
