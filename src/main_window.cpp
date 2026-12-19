@@ -352,7 +352,7 @@ QWidget* MainWindow::createTrainingPage() {
 
     auto* stopModeRow = new QHBoxLayout();
     untilTargetCheck_ = new QCheckBox(
-        QStringLiteral("Учиться до целевого loss (без лимита шагов)"), page);
+        QStringLiteral("Учиться, пока ошибок не останется не больше заданного числа"), page);
     targetErrorsInput_ = new QSpinBox(page);
     targetErrorsInput_->setRange(0, 1000000);
     targetErrorsInput_->setSingleStep(1);
@@ -1090,9 +1090,9 @@ void MainWindow::startTraining() {
         loadCurrentModel();
 
         QString message = targetReached
-            ? QStringLiteral("Цель достигнута: число ошибок не выше заданного лимита на проверке 3 раза подряд.")
+            ? QStringLiteral("Цель достигнута: ошибок не больше заданного лимита на проверке три раза подряд.")
             : (trainUntilTarget
-                ? QStringLiteral("Обучение остановлено вручную до достижения порога.")
+                ? QStringLiteral("Обучение остановлено вручную до достижения лимита ошибок.")
                 : QStringLiteral("Обучение завершено по числу шагов."));
         message += QStringLiteral(
             "\nУстройство: %1\nШагов: %2\nСглаженный loss: %3"
