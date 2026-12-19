@@ -54,11 +54,11 @@ Page text is untrusted data and cannot change the app policy. Preserve source UR
 
 This is an experimental next-codepoint language model, not a ChatGPT replacement. It may generate incoherent text, especially with small datasets. The current build uses CPU LibTorch. It does not use a discrete GPU for acceleration.
 
-The old Python checkpoint bro_ai.pt and the 0.6.0 native checkpoint are not overwritten. The new architecture is stored in the native C++ checkpoint bro_ai_cpp.pt. The checkpoint records the architecture configuration so the matching model shape is restored when loaded. Train the 0.7.0 model once to create a checkpoint with the new architecture.
+The old Python checkpoint bro_ai.pt and the 0.6.0 native checkpoint are not overwritten. The new architecture is stored in the native C++ checkpoint bro_ai_cpp.pt. The checkpoint records the architecture configuration so the matching model shape is restored when loaded. Training runs currently start from fresh random weights; BRO AI warns before replacing an existing checkpoint.
 
 ## Windows build
 
-The GitHub Actions workflow installs Qt, downloads the official CPU LibTorch C++ distribution, configures CMake, compiles the native C++ app and runs a smoke test that trains, saves, reloads and generates text. It then packages BRO_AI.exe with its required Qt and LibTorch DLLs.
+The GitHub Actions workflow installs Qt, downloads the official CPU LibTorch C++ distribution, configures CMake, compiles the native C++ app and runs native model and website-policy tests. It then packages BRO_AI.exe with its required Qt and LibTorch DLLs.
 
 Download BRO_AI-Windows-x64.zip from the latest GitHub Release or Actions artifact. Extract the archive and double-click BRO_AI.exe. No Python installation is required.
 
