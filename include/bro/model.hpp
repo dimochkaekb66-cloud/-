@@ -76,6 +76,20 @@ public:
     std::unordered_map<int64_t, int64_t> tokenToId;
 };
 
+struct TrainingConfig {
+    int64_t blockSize = kBlockSize;
+    int64_t embedding = kEmbedding;
+    int64_t layers = kLayers;
+    int64_t heads = kHeads;
+    int64_t batchSize = kBatchSize;
+    int cpuThreads = 12;
+    int profileId = 1;
+};
+
+TrainingConfig trainingConfigForPreset(int profileId, int cpuThreads);
+QString trainingPresetName(int profileId);
+int recommendedRamGb(int profileId);
+
 struct TrainingResult {
     int completedSteps = 0;
     double smoothedLoss = 0.0;
@@ -88,6 +102,7 @@ TrainingResult trainModel(
     const QString& text,
     const std::string& checkpointPath,
     int steps,
+    const TrainingConfig& config,
     const ProgressCallback& progress,
     const std::atomic_bool& stopRequested);
 
@@ -101,5 +116,6 @@ QString generateText(
     int topK = 40);
 
 int cpuThreadCount();
+int configureCpuThreads(int requestedThreads);
 
 } // namespace bro
