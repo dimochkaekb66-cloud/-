@@ -108,7 +108,13 @@ double scheduledLearningRate(int step, int totalSteps, double baseRate) {
            (1.0 + std::cos(std::acos(-1.0) * progress));
 }
 
-double evaluateModel(
+struct EvaluationResult {
+    double loss = std::numeric_limits<double>::quiet_NaN();
+    int64_t errors = 0;
+    int64_t tokens = 0;
+};
+
+EvaluationResult evaluateModel(
     BROAI& model,
     const torch::Tensor& validationData,
     const std::vector<int64_t>& starts,
@@ -117,13 +123,14 @@ double evaluateModel(
     const torch::Device& device) {
 
     if (starts.empty()) {
-        return std::numeric_limits<double>::quiet_NaN();
+        return {};
     }
 
     model->eval();
     torch::NoGradGuard noGrad;
     double weightedLoss = 0.0;
     int64_t tokenCount = 0;
+    int64_t errorCount = 0;
 
     const size_t batchLimit = static_cast<size_t>(std::max<int64_t>(1, batchSize));
     for (size_t offset = 0; offset < starts.size(); offset += batchLimit) {
@@ -140,12 +147,17 @@ double evaluateModel(
 
         const int64_t currentTokens = y.numel();
         weightedLoss += loss.item<double>() * static_cast<double>(currentTokens);
+        errorCount += logits.argmax(-1).ne(y).sum().item<int64_t>();
         tokenCount += currentTokens;
     }
 
-    return tokenCount > 0
-        ? weightedLoss / static_cast<double>(tokenCount)
-        : std::numeric_limits<double>::quiet_NaN();
+    return EvaluationResult{
+        tokenCount > 0
+            ? weightedLoss / static_cast<double>(tokenCount)
+            : std::numeric_limits<double>::quiet_NaN(),
+        errorCount,
+        tokenCount
+    };
 }
 
 void saveCheckpoint(
@@ -368,8 +380,8 @@ TrainingResult trainModel(
         config.embedding % config.heads != 0 ||
         config.batchSize < 1 || config.batchSize > 16 ||
         config.validationPatience < 1 || config.validationPatience > 20 ||
-        !std::isfinite(config.targetValidationLoss) ||
-        config.targetValidationLoss <= 0.0 || config.targetValidationLoss > 100.0) {
+        config.targetMaxValidationErrors < 0 ||
+        config.targetMaxValidationErrors > 1000000000) {
         throw std::invalid_argument("Недопустимая конфигурация мощности или порога обучения.");
     }
 
@@ -450,7 +462,7 @@ TrainingResult trainModel(
         }
     }
 
-    if (config.trainUntilTargetLoss && validationStarts.empty()) {
+    if (config.trainUntilMaxErrors && validationStarts.empty()) {
         throw std::invalid_argument(
             "Для режима «до целевого loss» нужен достаточно большой TXT, "
             "чтобы отделить проверочную выборку. Добавь больше текста или отключи этот режим.");
@@ -461,9 +473,11 @@ TrainingResult trainModel(
     int completed = 0;
     int consecutiveTargetChecks = 0;
     bool targetReached = false;
+    int64_t validationErrors = 0;
+    int64_t validationTokens = 0;
 
     model->train();
-    while ((config.trainUntilTargetLoss || completed < steps) &&
+    while ((config.trainUntilMaxErrors || completed < steps) &&
            !stopRequested.load()) {
         const int64_t maximumStart =
             trainingData.size(0) - config.blockSize - 1;
@@ -473,7 +487,7 @@ TrainingResult trainModel(
         const double currentRate =
             scheduledLearningRate(
                 completed,
-                config.trainUntilTargetLoss ? std::numeric_limits<int>::max() : steps,
+                config.trainUntilMaxErrors ? std::numeric_limits<int>::max() : steps,
                 kLearningRate);
         for (auto& group : optimizer.param_groups()) {
             static_cast<torch::optim::AdamWOptions&>(group.options()).lr(currentRate);
@@ -501,15 +515,18 @@ TrainingResult trainModel(
             : 0.9 * smoothedLoss + 0.1 * currentLoss;
 
         if (!validationStarts.empty() &&
-            (completed % 100 == 0 || (!config.trainUntilTargetLoss && completed == steps))) {
-            validationLoss = evaluateModel(
+            (completed % 100 == 0 || (!config.trainUntilMaxErrors && completed == steps))) {
+            const auto evaluation = evaluateModel(
                 model, validationData, validationStarts,
                 config.blockSize, config.batchSize, device);
+            validationLoss = evaluation.loss;
+            validationErrors = evaluation.errors;
+            validationTokens = evaluation.tokens;
             model->train();
 
-            if (config.trainUntilTargetLoss) {
-                if (std::isfinite(validationLoss) &&
-                    validationLoss <= config.targetValidationLoss) {
+            if (config.trainUntilMaxErrors) {
+                if (validationTokens > 0 &&
+                    validationErrors <= config.targetMaxValidationErrors) {
                     ++consecutiveTargetChecks;
                 } else {
                     consecutiveTargetChecks = 0;
@@ -519,9 +536,10 @@ TrainingResult trainModel(
             }
         }
 
-        const int progressTotal = config.trainUntilTargetLoss ? 0 : steps;
+        const int progressTotal = config.trainUntilMaxErrors ? 0 : steps;
         if (progress && (completed % 5 == 0 || completed == 1 || completed == steps)) {
-            progress(completed, progressTotal, smoothedLoss, validationLoss);
+            progress(completed, progressTotal, smoothedLoss, validationLoss,
+                     validationErrors, validationTokens);
         }
         if (targetReached) {
             break;
@@ -529,9 +547,12 @@ TrainingResult trainModel(
     }
 
     if (!validationStarts.empty()) {
-        validationLoss = evaluateModel(
+        const auto finalEvaluation = evaluateModel(
             model, validationData, validationStarts,
             config.blockSize, config.batchSize, device);
+        validationLoss = finalEvaluation.loss;
+        validationErrors = finalEvaluation.errors;
+        validationTokens = finalEvaluation.tokens;
     }
 
     // Keep checkpoints portable: store weights on CPU regardless of the training device.
@@ -541,7 +562,8 @@ TrainingResult trainModel(
         smoothedLoss, validationLoss, config);
 
     return TrainingResult{
-        completed, smoothedLoss, validationLoss, targetReached, usedGpu
+        completed, smoothedLoss, validationLoss,
+        validationErrors, validationTokens, targetReached, usedGpu
     };
 }
 
