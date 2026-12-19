@@ -144,13 +144,17 @@ class MainWindow(QMainWindow):
             "в твоих TXT-файлах. Это обучение с нуля, а не подключение готовой модели."
         )
         intro.setWordWrap(True)
+        intro.setObjectName("sectionHint")
         self.files_label = QLabel("TXT-файлы ещё не добавлены.")
+        self.files_label.setObjectName("muted")
         self.steps = QSpinBox()
         self.steps.setRange(50, 20000)
         self.steps.setValue(1200)
         self.progress = QProgressBar()
-        self.loss_label = QLabel("Шаги обучения: 0")
+        self.loss_label = QLabel("Ожидание запуска обучения")
+        self.loss_label.setObjectName("muted")
         self.error_title = QLabel("Шкала ошибок модели (loss) — чем ниже, тем лучше")
+        self.error_title.setObjectName("sectionHint")
         self.error_bar = QProgressBar()
         self.error_bar.setObjectName("lossBar")
         self.error_bar.setRange(0, 1000)
@@ -160,11 +164,14 @@ class MainWindow(QMainWindow):
             "Показывает текущую ошибку предсказания следующего символа. "
             "Это учебная метрика, а не процент правильных ответов."
         )
-        self.train_btn = QPushButton("Добавить TXT-файлы")
+        self.train_btn = QPushButton("＋  Добавить TXT-файлы")
+        self.train_btn.setObjectName("subtleButton")
         self.train_btn.clicked.connect(self.choose_files)
-        self.start_btn = QPushButton("Начать обучение")
+        self.start_btn = QPushButton("▶  Начать обучение")
+        self.start_btn.setObjectName("primaryButton")
         self.start_btn.clicked.connect(self.start_training)
-        self.stop_btn = QPushButton("Остановить после текущего шага")
+        self.stop_btn = QPushButton("Остановить")
+        self.stop_btn.setObjectName("subtleButton")
         self.stop_btn.clicked.connect(self.stop_training)
         self.stop_btn.setEnabled(False)
         layout.addWidget(intro)
@@ -278,7 +285,7 @@ class MainWindow(QMainWindow):
 
         for item in self.current_chat.get("messages", []):
             role = str(item.get("role", ""))
-            message = html.escape(str(item.get("text", ""))).replace("\\n", "<br>")
+            message = html.escape(str(item.get("text", ""))).replace("\n", "<br>")
             if role == "Ты":
                 self.chat_view.append(
                     '<p align="right"><span style="color:#9db7dc;">ТЫ</span><br>'
