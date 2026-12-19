@@ -72,7 +72,7 @@ jobs:
         shell: pwsh
         run: |
           $content = Get-Content 'bro_ai/version.py' -Raw
-          if ($content -notmatch 'APP_VERSION\\s*=\\s*"([^"]+)"') {
+          if ($content -notmatch 'APP_VERSION\s*=\s*"([^"]+)"') {
             throw 'APP_VERSION was not found in bro_ai/version.py'
           }
           "version=$($Matches[1])" >> $env:GITHUB_OUTPUT
