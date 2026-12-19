@@ -485,7 +485,8 @@ TrainingResult trainModel(
     }
 
     if (!validationStarts.empty()) {
-        validationLoss = evaluateModel(model, validationData, validationStarts, config.blockSize);
+        validationLoss = evaluateModel(
+            model, validationData, validationStarts, config.blockSize, config.batchSize);
     }
 
     saveCheckpoint(
