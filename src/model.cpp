@@ -105,7 +105,8 @@ double scheduledLearningRate(int step, int totalSteps, double baseRate) {
 double evaluateModel(
     BROAI& model,
     const torch::Tensor& validationData,
-    const std::vector<int64_t>& starts) {
+    const std::vector<int64_t>& starts,
+    int64_t blockSize) {
 
     if (starts.empty()) {
         return std::numeric_limits<double>::quiet_NaN();
@@ -123,7 +124,7 @@ double evaluateModel(
             starts.begin() + static_cast<std::ptrdiff_t>(offset),
             starts.begin() + static_cast<std::ptrdiff_t>(end));
 
-        auto [x, y] = makeBatch(validationData, batchStarts, kBlockSize);
+        auto [x, y] = makeBatch(validationData, batchStarts, blockSize);
         const auto logits = model->forward(x);
         const auto loss = torch::nn::functional::cross_entropy(
             logits.reshape({-1, model->vocabularySize}),
@@ -145,7 +146,8 @@ void saveCheckpoint(
     const std::vector<int64_t>& vocabulary,
     int steps,
     double trainingLoss,
-    double validationLoss) {
+    double validationLoss,
+    const TrainingConfig& config) {
 
     const std::filesystem::path destination(path);
     if (!destination.parent_path().empty()) {
@@ -158,7 +160,7 @@ void saveCheckpoint(
 
     const auto vocabularyTensor = torch::tensor(vocabulary, cpuLongOptions());
     const auto configTensor = torch::tensor(
-        std::vector<int64_t>{kBlockSize, kEmbedding, kLayers, kHeads},
+        std::vector<int64_t>{config.blockSize, config.embedding, config.layers, config.heads, config.batchSize, config.cpuThreads, config.profileId},
         cpuLongOptions());
     const auto statsTensor = torch::tensor(
         std::vector<double>{
@@ -317,12 +319,21 @@ TrainingResult trainModel(
     const QString& text,
     const std::string& checkpointPath,
     int steps,
+    const TrainingConfig& config,
     const ProgressCallback& progress,
     const std::atomic_bool& stopRequested) {
 
-    cpuThreadCount();
+    configureCpuThreads(config.cpuThreads);
     if (steps < 1) {
         throw std::invalid_argument("Количество шагов должно быть положительным.");
+    }
+    if (config.blockSize < 64 || config.blockSize > 1024 ||
+        config.embedding < 128 || config.embedding > 512 ||
+        config.layers < 2 || config.layers > 12 ||
+        config.heads < 2 || config.heads > 16 ||
+        config.embedding % config.heads != 0 ||
+        config.batchSize < 1 || config.batchSize > 16) {
+        throw std::invalid_argument("Недопустимая конфигурация мощности обучения.");
     }
 
     const auto sourceCodepoints = toCodepoints(text);
@@ -332,9 +343,9 @@ TrainingResult trainModel(
         throw std::invalid_argument(
             "В TXT слишком мало разных символов. Добавь больше текста.");
     }
-    if (sourceCodepoints.size() < static_cast<size_t>(kBlockSize + 20)) {
+    if (sourceCodepoints.size() < static_cast<size_t>(config.blockSize + 20)) {
         throw std::invalid_argument(
-            "Мало текста: нужно хотя бы примерно 148 символов.");
+            "Мало текста: нужно хотя бы не менее контекста модели плюс 20 символов.");
     }
 
     std::vector<int64_t> vocabulary(uniqueCodepoints.begin(), uniqueCodepoints.end());
@@ -349,7 +360,7 @@ TrainingResult trainModel(
         tokenIds.push_back(tokenToId.at(codepoint));
     }
 
-    const size_t split = tokenIds.size() >= static_cast<size_t>(kBlockSize * 5)
+    const size_t split = tokenIds.size() >= static_cast<size_t>(config.blockSize * 5)
         ? static_cast<size_t>(tokenIds.size() * 0.9)
         : tokenIds.size();
 
@@ -359,7 +370,7 @@ TrainingResult trainModel(
         validationIds.assign(tokenIds.begin() + split, tokenIds.end());
     }
 
-    if (trainingIds.size() <= static_cast<size_t>(kBlockSize + 1)) {
+    if (trainingIds.size() <= static_cast<size_t>(config.blockSize + 1)) {
         throw std::invalid_argument("Недостаточно текста для обучающей выборки.");
     }
 
@@ -368,7 +379,12 @@ TrainingResult trainModel(
         ? torch::Tensor()
         : torch::tensor(validationIds, cpuLongOptions());
 
-    auto model = BROAI(static_cast<int64_t>(vocabulary.size()));
+    auto model = BROAI(
+        static_cast<int64_t>(vocabulary.size()),
+        config.blockSize,
+        config.embedding,
+        config.layers,
+        config.heads);
     model->to(torch::kCPU);
 
     torch::optim::AdamW optimizer(
@@ -380,8 +396,8 @@ TrainingResult trainModel(
     std::mt19937_64 random(std::random_device{}());
     std::vector<int64_t> validationStarts;
     if (validationData.defined() &&
-        validationData.size(0) > kBlockSize + 1) {
-        const int64_t maximumStart = validationData.size(0) - kBlockSize - 1;
+        validationData.size(0) > config.blockSize + 1) {
+        const int64_t maximumStart = validationData.size(0) - config.blockSize - 1;
         const int64_t sampleCount = std::min<int64_t>(128, maximumStart + 1);
         validationStarts.reserve(static_cast<size_t>(sampleCount));
         for (int64_t index = 0; index < sampleCount; ++index) {
@@ -400,8 +416,8 @@ TrainingResult trainModel(
     while (completed < steps && !stopRequested.load()) {
         const int64_t maximumStart =
             trainingData.size(0) - kBlockSize - 1;
-        const auto starts = randomStarts(kBatchSize, maximumStart, random);
-        auto [x, y] = makeBatch(trainingData, starts, kBlockSize);
+        const auto starts = randomStarts(config.batchSize, maximumStart, random);
+        auto [x, y] = makeBatch(trainingData, starts, config.blockSize);
 
         const double currentRate =
             scheduledLearningRate(completed, steps, kLearningRate);
@@ -432,7 +448,7 @@ TrainingResult trainModel(
 
         if (!validationStarts.empty() &&
             (completed % 100 == 0 || completed == steps)) {
-            validationLoss = evaluateModel(model, validationData, validationStarts);
+            validationLoss = evaluateModel(model, validationData, validationStarts, config.blockSize);
             model->train();
         }
 
@@ -447,7 +463,7 @@ TrainingResult trainModel(
 
     saveCheckpoint(
         checkpointPath, model, vocabulary, completed,
-        smoothedLoss, validationLoss);
+        smoothedLoss, validationLoss, config);
 
     return TrainingResult{completed, smoothedLoss, validationLoss};
 }
@@ -517,8 +533,8 @@ QString generateText(
 
     const double safeTemperature = std::max(temperature, 1.0e-4);
     for (int index = 0; index < maxNewTokens; ++index) {
-        const size_t contextStart = sequence.size() > kBlockSize
-            ? sequence.size() - static_cast<size_t>(kBlockSize)
+        const size_t contextStart = sequence.size() > static_cast<size_t>(nativeModel.network->blockSize)
+            ? sequence.size() - static_cast<size_t>(nativeModel.network->blockSize)
             : 0;
         const std::vector<int64_t> context(
             sequence.begin() + static_cast<std::ptrdiff_t>(contextStart),
@@ -558,6 +574,78 @@ int cpuThreadCount() {
         // PyTorch parallel workers may already have been initialized.
     }
     return count;
+}
+
+int configureCpuThreads(int requestedThreads) {
+    const unsigned int detected = std::thread::hardware_concurrency();
+    const int maximum = detected == 0 ? 4 : static_cast<int>(detected);
+    const int selected = std::clamp(requestedThreads, 1, maximum);
+    at::set_num_threads(selected);
+    try {
+        at::set_num_interop_threads(1);
+    } catch (...) {
+        // PyTorch parallel workers may already have been initialized.
+    }
+    return selected;
+}
+
+TrainingConfig trainingConfigForPreset(int profileId, int cpuThreads) {
+    TrainingConfig config;
+    config.profileId = std::clamp(profileId, 0, 3);
+    const int maximumThreads = cpuThreadCount();
+    config.cpuThreads = std::clamp(cpuThreads, 1, maximumThreads);
+
+    switch (config.profileId) {
+    case 0: // Economy
+        config.blockSize = 192;
+        config.embedding = 192;
+        config.layers = 4;
+        config.heads = 6;
+        config.batchSize = 4;
+        break;
+    case 1: // Recommended for a 16 GB desktop
+        config.blockSize = 256;
+        config.embedding = 256;
+        config.layers = 6;
+        config.heads = 8;
+        config.batchSize = 8;
+        break;
+    case 2: // Pro
+        config.blockSize = 384;
+        config.embedding = 320;
+        config.layers = 8;
+        config.heads = 8;
+        config.batchSize = 8;
+        break;
+    case 3: // Extreme
+        config.blockSize = 512;
+        config.embedding = 384;
+        config.layers = 10;
+        config.heads = 8;
+        config.batchSize = 8;
+        break;
+    }
+    return config;
+}
+
+QString trainingPresetName(int profileId) {
+    switch (profileId) {
+    case 0: return QStringLiteral("Экономный");
+    case 1: return QStringLiteral("Сбалансированный");
+    case 2: return QStringLiteral("PRO");
+    case 3: return QStringLiteral("Максимум");
+    default: return QStringLiteral("Неизвестный профиль");
+    }
+}
+
+int recommendedRamGb(int profileId) {
+    switch (profileId) {
+    case 0: return 8;
+    case 1: return 16;
+    case 2: return 16;
+    case 3: return 32;
+    default: return 16;
+    }
 }
 
 } // namespace bro
