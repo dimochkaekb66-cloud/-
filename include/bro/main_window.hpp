@@ -1,6 +1,7 @@
 #pragma once
 
 #include "bro/model.hpp"
+#include "bro/web_training.hpp"
 
 #include <QMainWindow>
 #include <QThread>
@@ -12,6 +13,8 @@
 #include <memory>
 
 class QLabel;
+class QCheckBox;
+class QPlainTextEdit;
 class QLineEdit;
 class QListWidget;
 class QProgressBar;
@@ -73,6 +76,8 @@ private:
     QWidget* createChatPage();
     QWidget* createTrainingPage();
     QWidget* createSourcesPage();
+    void startWebsiteTraining();
+    void stopWebsiteTraining();
 
     void loadChats();
     void saveChats() const;
@@ -99,6 +104,9 @@ private:
     QString trainingText_;
     std::shared_ptr<NativeModel> model_;
     TrainingWorker* trainingWorker_ = nullptr;
+    WebTrainingWorker* webWorker_ = nullptr;
+    QVector<WebSourceRule> webSources_;
+    QVector<QCheckBox*> webSourceChecks_;
     QNetworkAccessManager* network_ = nullptr;
 
     QListWidget* chatList_ = nullptr;
@@ -116,6 +124,13 @@ private:
     QPushButton* addFilesButton_ = nullptr;
     QPushButton* startButton_ = nullptr;
     QPushButton* stopButton_ = nullptr;
+
+    QPlainTextEdit* webUrlInput_ = nullptr;
+    QSpinBox* webStepsInput_ = nullptr;
+    QPushButton* webStartButton_ = nullptr;
+    QPushButton* webStopButton_ = nullptr;
+    QProgressBar* webProgress_ = nullptr;
+    QLabel* webStatusLabel_ = nullptr;
 };
 
 } // namespace bro
