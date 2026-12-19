@@ -6,6 +6,9 @@
 #include <QEventLoop>
 #include <QFile>
 #include <QFileInfo>
+#include <QHash>
+#include <QStringList>
+#include <QVector>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -486,7 +489,6 @@ int runUpdater(const QString& repo, const QString& installDir,
         qint64 size = 0;
     };
     QVector<PendingFile> pending;
-    int totalBytes = 0;
 
     for (const auto& fileValue : files) {
         if (!fileValue.isObject()) {
@@ -521,7 +523,6 @@ int runUpdater(const QString& repo, const QString& installDir,
         }
 
         pending.push_back(item);
-        totalBytes += 1;
     }
 
     if (pending.isEmpty()) {
