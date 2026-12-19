@@ -143,7 +143,13 @@ jobs:
           # The application has no custom .cu translation units; this flag lets NVCC's
           # compiler-identification check proceed with the installed VS 2022 host compiler.
           $cudaFlags = "--allow-unsupported-compiler -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH"
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON "-DCMAKE_PREFIX_PATH=$prefix" "-DCMAKE_CUDA_FLAGS=$cudaFlags"
+          # Hosted Windows runners have no NVIDIA GPU. Set an explicit CUDA arch so
+          # PyTorch 2.3 skips its try_run-based GPU autodetection (which inherits
+          # CUDA20 from the project and fails with the CUDA 11.8 compiler).
+          # This is only a CI configure hint: the app has no custom .cu sources,
+          # and it does not describe or change the AMD GPU's architecture.
+          $torchCudaArchList = "8.6"
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON "-DCMAKE_PREFIX_PATH=$prefix" "-DCMAKE_CUDA_FLAGS=$cudaFlags" "-DTORCH_CUDA_ARCH_LIST=$torchCudaArchList"
 
       - name: Compile CUDA-enabled application
         run: cmake --build build --parallel 2
