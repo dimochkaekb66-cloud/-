@@ -11,10 +11,8 @@
       "category": "Энциклопедия",
       "purpose": "Общие знания, история, наука, технологии и другие справочные темы на русском.",
       "language": "ru",
-      "access_mode": "MediaWiki REST API preferred",
-      "api_base": "https://ru.wikipedia.org/w/rest.php/v1/",
+      "access_mode": "HTTPS HTML article pages only; no API/JSON fetch in this version",
       "allowed_path_prefixes": [
-        "/w/rest.php/v1/",
         "/wiki/"
       ],
       "trust_level": "community_encyclopedia",
@@ -31,10 +29,8 @@
       "category": "Энциклопедия",
       "purpose": "Дополнительные справочные материалы на английском языке.",
       "language": "en",
-      "access_mode": "MediaWiki REST API preferred",
-      "api_base": "https://en.wikipedia.org/w/rest.php/v1/",
+      "access_mode": "HTTPS HTML article pages only; no API/JSON fetch in this version",
       "allowed_path_prefixes": [
-        "/w/rest.php/v1/",
         "/wiki/"
       ],
       "trust_level": "community_encyclopedia",
