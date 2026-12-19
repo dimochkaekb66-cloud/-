@@ -169,7 +169,7 @@
     "preserve_source_url_in_corpus": true
   },
   "future_notes": {
-    "video_sources": "Not included in version 0.8.0; evaluate separately in a later version.",
+    "video_sources": "Not included in version 0.9.0; evaluate separately in a later version.",
     "user_sources": "Reserved for a separate user-managed allowlist in a future version."
   }
 }
