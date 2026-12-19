@@ -593,8 +593,7 @@ int configureCpuThreads(int requestedThreads) {
 TrainingConfig trainingConfigForPreset(int profileId, int cpuThreads) {
     TrainingConfig config;
     config.profileId = std::clamp(profileId, 0, 3);
-    const int maximumThreads = cpuThreadCount();
-    config.cpuThreads = std::clamp(cpuThreads, 1, maximumThreads);
+    config.cpuThreads = std::max(1, cpuThreads);
 
     switch (config.profileId) {
     case 0: // Economy
