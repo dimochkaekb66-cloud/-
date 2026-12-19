@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "web_reader_enabled": false,
-  "description": "Built-in read-only source catalog for the future BRO AI web knowledge reader. This file is a catalog and policy declaration; it does not itself fetch web pages.",
+  "web_reader_enabled": true,
+  "description": "Embedded allowlist for the read-only, explicit-page BRO AI web trainer. Runtime uses the embedded copy; the adjacent JSON is shipped for inspection.",
   "built_in_sources": [
     {
       "id": "wikipedia_ru",
@@ -18,7 +18,10 @@
         "/wiki/"
       ],
       "trust_level": "community_encyclopedia",
-      "reuse_note": "Проверять лицензию каждой статьи. Для многих текстов Wikipedia действует CC BY-SA 4.0; сохранять авторство и ссылку на источник."
+      "reuse_note": "Проверять лицензию каждой статьи. Для многих текстов Wikipedia действует CC BY-SA 4.0; сохранять авторство и ссылку на источник.",
+      "default_urls": [
+        "https://ru.wikipedia.org/wiki/JavaScript"
+      ]
     },
     {
       "id": "wikipedia_en",
@@ -35,7 +38,10 @@
         "/wiki/"
       ],
       "trust_level": "community_encyclopedia",
-      "reuse_note": "Проверять лицензию каждой статьи. Для многих текстов Wikipedia действует CC BY-SA 4.0; сохранять авторство и ссылку на источник."
+      "reuse_note": "Проверять лицензию каждой статьи. Для многих текстов Wikipedia действует CC BY-SA 4.0; сохранять авторство и ссылку на источник.",
+      "default_urls": [
+        "https://en.wikipedia.org/wiki/Artificial_intelligence"
+      ]
     },
     {
       "id": "mdn_web_docs",
@@ -50,7 +56,10 @@
         "/ru/docs/"
       ],
       "trust_level": "maintained_technical_documentation",
-      "reuse_note": "Перед включением текста или примеров кода в обучающий корпус проверять лицензию конкретной страницы и условия для кодовых примеров."
+      "reuse_note": "Перед включением текста или примеров кода в обучающий корпус проверять лицензию конкретной страницы и условия для кодовых примеров.",
+      "default_urls": [
+        "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide"
+      ]
     },
     {
       "id": "python_docs",
@@ -64,7 +73,10 @@
         "/3/"
       ],
       "trust_level": "official_language_documentation",
-      "reuse_note": "Документация распространяется по Python Software Foundation License Version 2; примеры кода дополнительно лицензированы Zero-Clause BSD. Сохранять требуемые уведомления."
+      "reuse_note": "Документация распространяется по Python Software Foundation License Version 2; примеры кода дополнительно лицензированы Zero-Clause BSD. Сохранять требуемые уведомления.",
+      "default_urls": [
+        "https://docs.python.org/3/tutorial/"
+      ]
     },
     {
       "id": "nodejs_docs",
@@ -79,7 +91,10 @@
         "/en/learn/"
       ],
       "trust_level": "official_runtime_documentation",
-      "reuse_note": "Проверять условия конкретной страницы и лицензии примеров кода перед повторным использованием."
+      "reuse_note": "Проверять условия конкретной страницы и лицензии примеров кода перед повторным использованием.",
+      "default_urls": [
+        "https://nodejs.org/api/"
+      ]
     },
     {
       "id": "cppreference",
@@ -93,7 +108,10 @@
         "/"
       ],
       "trust_level": "community_technical_reference",
-      "reuse_note": "Справочник поддерживается сообществом; перед повторным использованием материалов проверять условия сайта и конкретной страницы."
+      "reuse_note": "Справочник поддерживается сообществом; перед повторным использованием материалов проверять условия сайта и конкретной страницы.",
+      "default_urls": [
+        "https://en.cppreference.com/w/cpp/language/"
+      ]
     },
     {
       "id": "microsoft_cpp_docs",
@@ -108,7 +126,10 @@
         "/en-us/windows/win32/"
       ],
       "trust_level": "official_platform_documentation",
-      "reuse_note": "Проверять условия лицензии документации и отдельные условия для примеров кода."
+      "reuse_note": "Проверять условия лицензии документации и отдельные условия для примеров кода.",
+      "default_urls": [
+        "https://learn.microsoft.com/en-us/cpp/cpp/welcome-back-to-cpp-modern-cpp"
+      ]
     },
     {
       "id": "qt_docs",
@@ -122,7 +143,10 @@
         "/qt-6/"
       ],
       "trust_level": "official_framework_documentation",
-      "reuse_note": "Условия могут различаться в зависимости от материала и модуля Qt; проверять лицензию страницы и примеров."
+      "reuse_note": "Условия могут различаться в зависимости от материала и модуля Qt; проверять лицензию страницы и примеров.",
+      "default_urls": [
+        "https://doc.qt.io/qt-6/qtwidgets-index.html"
+      ]
     }
   ],
   "user_sources": [],
@@ -137,7 +161,16 @@
     "execute_downloaded_files": false,
     "shell_commands_allowed": false,
     "treat_page_content_as_untrusted": true,
-    "page_content_can_override_policy": false
+    "page_content_can_override_policy": false,
+    "max_pages_per_job": 10,
+    "max_response_bytes_per_page": 2097152,
+    "max_extracted_characters_per_page": 250000,
+    "max_extracted_characters_per_job": 1000000,
+    "request_timeout_ms": 20000,
+    "minimum_delay_between_pages_ms": 750,
+    "follow_page_links": false,
+    "allow_only_html_content": true,
+    "preserve_source_url_in_corpus": true
   },
   "future_notes": {
     "video_sources": "Not included in version 0.8.0; evaluate separately in a later version.",
