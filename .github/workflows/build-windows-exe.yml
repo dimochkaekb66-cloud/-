@@ -217,7 +217,6 @@ jobs:
                   }
                 }
               }
-            }
           } catch {
             Write-Host "Incremental patch generation skipped: $($_.Exception.Message)"
             $incremental = $false
