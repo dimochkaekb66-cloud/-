@@ -36,7 +36,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path "$env:GITHUB_WORKSPACE\libtorch-download" | Out-Null
-          curl.exe -L --fail --retry 5 --retry-delay 3 "https://download.pytorch.org/libtorch/cpu/libtorch-shared-with-deps-latest.zip" -o "$env:GITHUB_WORKSPACE\libtorch-download\libtorch.zip"
+          curl.exe -L --fail --retry 5 --retry-delay 3 "https://download.pytorch.org/libtorch/cpu/libtorch-win-shared-with-deps-2.12.0%2Bcpu.zip" -o "$env:GITHUB_WORKSPACE\libtorch-download\libtorch.zip"
           Expand-Archive -Path "$env:GITHUB_WORKSPACE\libtorch-download\libtorch.zip" -DestinationPath "$env:GITHUB_WORKSPACE" -Force
           "LIBTORCH_ROOT=$env:GITHUB_WORKSPACE\libtorch" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           if (!(Test-Path "$env:GITHUB_WORKSPACE\libtorch\share\cmake\Torch\TorchConfig.cmake")) {
