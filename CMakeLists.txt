@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(BRO_AI VERSION 0.9.0 LANGUAGES CXX)
+project(BRO_AI VERSION 0.10.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -43,6 +43,16 @@ target_link_libraries(BRO_AI PRIVATE
     Qt6::Network
 )
 
+add_executable(BRO_AI_Updater WIN32
+    src/updater_main.cpp
+)
+target_link_libraries(BRO_AI_Updater PRIVATE
+    Qt6::Core
+    Qt6::Gui
+    Qt6::Widgets
+    Qt6::Network
+)
+
 add_custom_command(TARGET BRO_AI POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory
         "${CMAKE_CURRENT_SOURCE_DIR}/config"
@@ -71,4 +81,4 @@ if(BUILD_TESTING)
     add_test(NAME web_source_policy COMMAND bro_ai_web_policy_test)
 endif()
 
-install(TARGETS BRO_AI RUNTIME DESTINATION .)
+install(TARGETS BRO_AI BRO_AI_Updater RUNTIME DESTINATION .)
