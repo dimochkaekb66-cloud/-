@@ -134,7 +134,8 @@ jobs:
           # CUDA 11.8 predates the MSVC 14.44 toolset installed on current hosted runners.
           # The application has no custom .cu translation units; this flag lets NVCC's
           # compiler-identification check proceed with the installed VS 2022 host compiler.
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON "-DCMAKE_PREFIX_PATH=$prefix" "-DCMAKE_CUDA_FLAGS=--allow-unsupported-compiler"
+          $cudaFlags = "--allow-unsupported-compiler -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH"
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON "-DCMAKE_PREFIX_PATH=$prefix" "-DCMAKE_CUDA_FLAGS=$cudaFlags"
 
       - name: Compile CUDA-enabled application
         run: cmake --build build --parallel 2
