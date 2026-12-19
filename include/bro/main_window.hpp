@@ -42,9 +42,12 @@ public:
     void requestStop();
 
 signals:
-    void progressChanged(int step, int total, double trainingLoss, double validationLoss);
+    void progressChanged(
+        int step, int total, double trainingLoss, double validationLoss,
+        qint64 validationErrors, qint64 validationTokens);
     void trainingFinished(
         int steps, double trainingLoss, double validationLoss,
+        qint64 validationErrors, qint64 validationTokens,
         bool targetReached, bool usedGpu);
     void trainingFailed(const QString& message);
 
@@ -134,7 +137,7 @@ private:
     QSpinBox* cpuThreadsInput_ = nullptr;
     QCheckBox* useGpuCheck_ = nullptr;
     QCheckBox* untilTargetCheck_ = nullptr;
-    QDoubleSpinBox* targetLossInput_ = nullptr;
+    QSpinBox* targetErrorsInput_ = nullptr;
     QPushButton* addFilesButton_ = nullptr;
     QPushButton* startButton_ = nullptr;
     QPushButton* stopButton_ = nullptr;
