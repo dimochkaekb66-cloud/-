@@ -1,20 +1,25 @@
 BRO AI — NATIVE C++ TEST PLAN
 
-The Windows GitHub Actions workflow performs the following checks:
-1. Configure the application with CMake, Qt 6 and LibTorch.
-2. Compile the native C++20 desktop application.
-3. Build and run the native model smoke test.
-4. Train for a small number of steps with the current 0.7.0 model configuration.
-5. Save and reload a C++ LibTorch checkpoint including architecture settings.
-6. Generate a short text continuation from the reloaded model.
-7. Package the application with Qt and LibTorch DLLs.
+The Windows GitHub Actions workflow checks:
+1. Validate the embedded built-in source registry and security limits.
+2. Configure the application with CMake, Qt 6 and LibTorch.
+3. Compile the native C++20 desktop application.
+4. Test native model training, checkpoint save/reload and generation.
+5. Test the web source policy: HTTPS only, exact approved host, approved path,
+   no subdomains, no credentials and no non-standard ports.
+6. Package BRO_AI.exe, required Qt/LibTorch DLLs and the source registry.
 
-Current 0.7.0 model configuration:
-- 6 Transformer layers
-- Embedding dimension 256
-- 8 attention heads
-- 256 codepoints context
-- Batch size 8
+Web-training limits in 0.9.0:
+- Only the eight embedded built-in hosts are allowed.
+- Only explicitly supplied URLs or one configured seed URL per selected host are fetched.
+- No crawling or following page links.
+- HTTPS only; exact host and path checks are repeated on redirects.
+- Same-host redirects only, maximum 3.
+- HTML/XHTML only; no JavaScript execution, cookies, file downloads, uploads or shell.
+- Maximum 10 pages, 2 MiB response per page, 250,000 extracted characters per page,
+  and 1,000,000 characters for one collection job.
+- Collected text and source URLs are stored locally in web_training.txt.
 
-The test report is considered successful only when the GitHub Actions run completes successfully.
-This is a small experimental next-codepoint language model, not a ChatGPT replacement.
+The native Transformer still starts with randomly initialized weights for each training run.
+The application warns before replacing an existing checkpoint. It does not yet resume/fine-tune
+existing weights or claim that this small character-level model becomes a capable general assistant.
