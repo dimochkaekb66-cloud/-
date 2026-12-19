@@ -42,6 +42,16 @@ class TrainerThread(QThread):
             self.failed.emit(str(exc))
 
 
+class UpdateCheckThread(QThread):
+    checked = Signal(object)
+    failed = Signal(str)
+
+    def run(self):
+        try:
+            self.checked.emit(check_latest_release())
+        except Exception as exc:
+            self.failed.emit(str(exc))
+
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -51,6 +61,7 @@ class MainWindow(QMainWindow):
         self.current_chat = None
         self.model = self.stoi = self.itos = None
         self.thread = None
+        self.update_thread = None
 
         tabs = QTabWidget()
         tabs.addTab(self.make_chat_tab(), "Чат")
@@ -91,7 +102,7 @@ class MainWindow(QMainWindow):
         row = QHBoxLayout()
         row.addWidget(self.prompt)
         row.addWidget(send_btn)
-        right_layout.addWidget(self.status)
+        right_layout.addLayout(header)
         right_layout.addWidget(self.chat_view)
         right_layout.addLayout(row)
 
