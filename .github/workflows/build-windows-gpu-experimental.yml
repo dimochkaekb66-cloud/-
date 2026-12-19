@@ -52,7 +52,8 @@ jobs:
             "$cudaPath\include\cuda_runtime.h",
             "$cudaPath\lib\x64\cudart.lib",
             "$cudaPath\lib\x64\cublas.lib",
-            "$cudaPath\lib\x64\nvToolsExt64_1.lib"
+            "$cudaPath\lib\x64\nvToolsExt64_1.lib",
+            "$cudaPath\bin\nvToolsExt64_1.dll"
           )
           foreach ($requiredFile in $requiredFiles) {
             if (!(Test-Path $requiredFile)) { throw "Required CUDA file was not installed: $requiredFile" }
@@ -161,6 +162,7 @@ jobs:
           Copy-Item $exe -Destination $package
           Copy-Item $updaterExe -Destination $package
           Copy-Item "$env:LIBTORCH_ROOT\lib\*.dll" -Destination $package
+          Copy-Item "$env:CUDA_PATH\bin\nvToolsExt64_1.dll" -Destination $package
           $config = "$env:GITHUB_WORKSPACE\build\config"
           if (!(Test-Path "$config\web_sources.json")) {
             throw "BRO AI source registry was not packaged by CMake."
