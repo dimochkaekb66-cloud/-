@@ -1,16 +1,16 @@
-name: BRO AI 0.12.2 — GPU diagnostics
+name: BRO AI 0.12.3 — LibTorch 2.3.0 GPU validation
 
 on:
   push:
     branches:
-      - bro-ai-0.12.2-gpu-probe-fix
+      - bro-ai-0.12.3-torch230-gpu-validation
   workflow_dispatch:
 
 permissions:
   contents: write
 
 concurrency:
-  group: bro-ai-gpu-probe-fix-0122
+  group: bro-ai-torch230-gpu-validation-0123
   cancel-in-progress: false
 
 jobs:
@@ -123,12 +123,12 @@ jobs:
             throw "Unexpected Ninja version: $installedVersion"
           }
           Write-Host "[PASS] Ninja $installedVersion"
-      - name: Download CUDA-enabled LibTorch 2.4.0
+      - name: Download CUDA-enabled LibTorch 2.3.0 (RX 9060 XT reference version)
         shell: pwsh
         run: |
           $downloadDir = "$env:GITHUB_WORKSPACE\libtorch-download"
           New-Item -ItemType Directory -Force -Path $downloadDir | Out-Null
-          curl.exe -L --fail --retry 5 --retry-delay 3 "https://download.pytorch.org/libtorch/cu118/libtorch-win-shared-with-deps-2.4.0%2Bcu118.zip" -o "$downloadDir\libtorch-cu118.zip"
+          curl.exe -L --fail --retry 5 --retry-delay 3 "https://download.pytorch.org/libtorch/cu118/libtorch-win-shared-with-deps-2.3.0%2Bcu118.zip" -o "$downloadDir\libtorch-cu118.zip"
           Expand-Archive -Path "$downloadDir\libtorch-cu118.zip" -DestinationPath "$env:GITHUB_WORKSPACE" -Force
           "LIBTORCH_ROOT=$env:GITHUB_WORKSPACE\libtorch" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           if (!(Test-Path "$env:GITHUB_WORKSPACE\libtorch\share\cmake\Torch\TorchConfig.cmake")) {
@@ -154,11 +154,13 @@ jobs:
       - name: Compile CUDA-enabled application
         run: cmake --build build --parallel 2
 
-      - name: Run CPU-safe tests against CUDA LibTorch
+      - name: Run CPU tests and GPU integration smoke test
         shell: pwsh
         run: |
           $env:PATH = "$env:LIBTORCH_ROOT\lib;$env:QT_ROOT_DIR\bin;$env:PATH"
           ctest --test-dir build --output-on-failure
+          # Hosted Windows runners have no physical AMD GPU. The GPU integration
+          # test must be shown as SKIPPED here, not counted as passed.
 
       - name: Download and verify the pinned ZLUDA runtime
         shell: pwsh
@@ -197,12 +199,14 @@ jobs:
           $launcherExe = "$env:GITHUB_WORKSPACE\build\BRO_AI.exe"
           $coreExe = "$env:GITHUB_WORKSPACE\build\BRO_AI_Core.exe"
           $updaterExe = "$env:GITHUB_WORKSPACE\build\BRO_AI_Updater.exe"
-          foreach ($required in @($launcherExe,$coreExe,$updaterExe)) {
+          $gpuSmokeExe = "$env:GITHUB_WORKSPACE\build\BRO_AI_GPU_Smoke.exe"
+          foreach ($required in @($launcherExe,$coreExe,$updaterExe,$gpuSmokeExe)) {
             if (!(Test-Path $required)) { throw "Required executable was not created: $required" }
           }
           Copy-Item $launcherExe -Destination $package
           Copy-Item $coreExe -Destination $package
           Copy-Item $updaterExe -Destination $package
+          Copy-Item $gpuSmokeExe -Destination $package
           Copy-Item "$env:LIBTORCH_ROOT\lib\*.dll" -Destination $package
           Copy-Item "$env:NVTOOLSEXT_PATH\bin\x64\nvToolsExt64_1.dll" -Destination $package
           Copy-Item "$env:GITHUB_WORKSPACE\gpu-runtime" -Destination $package -Recurse -Force
@@ -215,77 +219,48 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "windeployqt failed for BRO_AI_Core.exe." }
           & "$env:QT_ROOT_DIR\bin\windeployqt.exe" --release --compiler-runtime --dir $package "$package\BRO_AI_Updater.exe"
           if ($LASTEXITCODE -ne 0) { throw "windeployqt failed for BRO_AI_Updater.exe." }
+          & "$env:QT_ROOT_DIR\bin\windeployqt.exe" --release --compiler-runtime --dir $package "$package\BRO_AI_GPU_Smoke.exe"
+          if ($LASTEXITCODE -ne 0) { throw "windeployqt failed for BRO_AI_GPU_Smoke.exe." }
 
           @"
-          BRO AI 0.12.2 — AMD GPU diagnostics package
+          BRO AI 0.12.3 RC — AMD RX 9060 XT GPU validation package
 
           Start BRO_AI.exe. The launcher prepares the bundled ZLUDA runtime and
-          detects an installed AMD HIP SDK automatically. No PowerShell command
-          or separate ZLUDA setup is required.
+          detects an installed AMD HIP SDK automatically.
 
-          An AMD graphics driver and compatible AMD HIP SDK must still be installed.
-          BRO AI runs a real forward/backward/AdamW compatibility probe before
-          enabling GPU training. If the probe fails, training remains on the CPU.
+          This candidate uses CUDA-enabled LibTorch 2.3.0+cu118, matching the
+          published RX 9060 XT / gfx1200 reference stack with ZLUDA v6-preview.69
+          and HIP SDK 6.4. A current AMD graphics driver and compatible HIP SDK
+          must still be installed.
 
-          The model, chats and training text stay under %LOCALAPPDATA%\BRO_AI.
-          The update package keeps the already installed LibTorch DLLs and only
-          replaces the application/runtime files that changed.
+          To test actual training, run RUN_GPU_TEST.bat. It launches
+          BRO_AI_GPU_Smoke.exe through the same ZLUDA launcher and attempts
+          three native trainModel()/AdamW steps on the GPU. It does not fall
+          back to CPU. The report is saved to %LOCALAPPDATA%\BRO_AI\gpu_training_test.txt.
+
+          This is a full-install validation candidate because the LibTorch runtime
+          changed from 2.4.0 to 2.3.0. Existing chats, model checkpoints and text
+          remain under %LOCALAPPDATA%\BRO_AI.
           "@ | Set-Content -Path "$package\GPU_ONE_CLICK_README.txt" -Encoding UTF8
 
-          $updaterSourceHash = (Get-FileHash "$env:GITHUB_WORKSPACE\src\updater_main.cpp" -Algorithm SHA256).Hash.ToLowerInvariant()
-          Set-Content -Path "$package\BRO_AI_Updater.buildinfo" -Value $updaterSourceHash -NoNewline -Encoding ASCII
+          @'
+          @echo off
+          setlocal
+          cd /d "%~dp0"
+          "%~dp0BRO_AI.exe" --gpu-smoke-test
+          set "RESULT=%ERRORLEVEL%"
+          echo.
+          if "%RESULT%"=="0" (
+            echo GPU TRAINING TEST PASSED.
+          ) else (
+            echo GPU TRAINING TEST FAILED or was unavailable. Read gpu_training_test.txt.
+          )
+          pause
+          exit /b %RESULT%
+          '@ | Set-Content -Path "$package\RUN_GPU_TEST.bat" -Encoding ASCII
           $archivePath = "$env:GITHUB_WORKSPACE\BRO_AI-Windows-x64-GPU-ZLUDA-Experimental.zip"
           Compress-Archive -Path "$package\*" -DestinationPath $archivePath -CompressionLevel Optimal
           Get-Item $archivePath | Format-List Name,Length,FullName
-
-      - name: Prepare compact update from existing GPU 0.12.1 installation
-        shell: pwsh
-        run: |
-          $package = "$env:GITHUB_WORKSPACE\package-gpu"
-          $patchDir = "$env:GITHUB_WORKSPACE\update-assets"
-          New-Item -ItemType Directory -Force -Path $patchDir | Out-Null
-
-          $files = @()
-          $files += Get-Item "$package\BRO_AI.exe"
-          $files += Get-Item "$package\BRO_AI_Core.exe"
-          $files += Get-ChildItem "$package\gpu-runtime\zluda" -File -Recurse
-          if ($files.Count -gt 200) { throw "The patch contains more than the updater's 200-file safety limit." }
-
-          $manifestFiles = @()
-          foreach ($file in $files) {
-            $relative = $file.FullName.Substring($package.Length + 1).Replace('\','/')
-            if ($file.Length -le 0 -or $file.Length -gt 300MB) {
-              throw "A patch file is outside the updater's supported 1..300 MiB range: $relative ($($file.Length) bytes)"
-            }
-            $newHash = (Get-FileHash $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-            $pathHash = [System.Security.Cryptography.SHA256]::Create()
-            try {
-              $pathBytes = [System.Text.Encoding]::UTF8.GetBytes($relative)
-              $assetId = [System.Convert]::ToHexString($pathHash.ComputeHash($pathBytes)).ToLowerInvariant()
-            } finally {
-              $pathHash.Dispose()
-            }
-            $assetName = "file-$assetId.bin"
-            Copy-Item $file.FullName (Join-Path $patchDir $assetName) -Force
-            $manifestFiles += [ordered]@{
-              path = $relative
-              asset_name = $assetName
-              sha256 = $newHash
-              size = [int64]$file.Length
-            }
-          }
-
-          $manifest = [ordered]@{
-            schema_version = 1
-            baseline_version = "0.12.1"
-            target_version = "0.12.2"
-            incremental_updates_available = $true
-            files = @($manifestFiles)
-          }
-          $manifest | ConvertTo-Json -Depth 8 |
-            Set-Content -Path "$env:GITHUB_WORKSPACE\BRO_AI-update-manifest.json" -Encoding UTF8
-          Write-Host "[PASS] Created compact update manifest for $($manifestFiles.Count) files."
-          Get-ChildItem $patchDir | Measure-Object -Property Length -Sum | Format-List Count,Sum
 
       - name: Split full ZIP for fallback download
         shell: pwsh
@@ -350,43 +325,43 @@ jobs:
       - name: Upload build and compact-update artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: BRO_AI-0.12.2-GPU-Diagnostics-Windows
+          name: BRO_AI-0.12.3-GPU-Validation-RC-Windows
           path: |
             BRO_AI-Windows-x64-GPU-ZLUDA-Experimental.zip
-            BRO_AI-update-manifest.json
-            update-assets/*
             release-assets/*
           if-no-files-found: error
           compression-level: 0
 
-      - name: Publish stable 0.12.2 release
-        if: github.ref == 'refs/heads/bro-ai-0.12.2-gpu-probe-fix'
+      - name: Publish 0.12.3 GPU validation release candidate
+        if: github.ref == 'refs/heads/bro-ai-0.12.3-torch230-gpu-validation'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.12.2
-          name: BRO AI 0.12.2 — GPU diagnostics
+          tag_name: v0.12.3-rc.1
+          name: BRO AI 0.12.3 RC — RX 9060 XT GPU validation
           target_commitish: ${{ github.sha }}
           draft: false
-          prerelease: false
+          prerelease: true
           overwrite_files: true
           body: |
-            BRO AI 0.12.2 fixes the GPU self-test: CPU reference weights are now copied with autograd disabled, and weight-copy and GPU-transfer failures are reported as separate stages.
+            This is a validation candidate, not a stable release.
 
-            Updating an existing 0.12.1 GPU installation: use BRO AI's built-in updater.
-            The updater receives only the changed launcher, core application and bundled
-            ZLUDA runtime files. Existing LibTorch DLLs, model checkpoints, chats and
-            training data are not included in the compact patch.
+            It switches the CUDA-enabled LibTorch runtime from 2.4.0+cu118 to
+            2.3.0+cu118 to match the published RX 9060 XT / gfx1200 reference
+            stack: ZLUDA v6-preview.69 and AMD HIP SDK 6.4.
 
-            Fresh installation: download every .partNN file, place them together,
-            run JOIN_PARTS.bat, verify the result against SHA256.txt, then extract it.
+            Run RUN_GPU_TEST.bat after installation. The test attempts three real
+            trainModel()/AdamW steps through ZLUDA, verifies usedGpu=true, and
+            saves/reloads a temporary checkpoint. It writes its result to
+            %LOCALAPPDATA%\BRO_AI\gpu_training_test.txt. The test does not
+            silently fall back to CPU.
 
-            The launcher automatically prepares the bundled ZLUDA compatibility files
-            and detects an installed AMD HIP SDK. AMD graphics drivers and a compatible
-            HIP SDK are still prerequisites. GPU use is enabled only after BRO AI's
-            real forward/backward/AdamW startup probe passes; otherwise training uses CPU.
+            This candidate requires a full package installation because the
+            large LibTorch runtime DLLs changed. Do not use the 0.12.2 updater
+            for this candidate. User models, chats and training text remain
+            in %LOCALAPPDATA%\BRO_AI and are not part of the installer.
 
-            This is experimental AMD GPU support, not official AMD ROCm support.
+            Hosted GitHub Actions runners have no physical AMD GPU; their GPU
+            integration test is expected to be SKIPPED. A successful CI build
+            does not count as a hardware validation pass.
           files: |
             release-assets/*
-            BRO_AI-update-manifest.json
-            update-assets/*
