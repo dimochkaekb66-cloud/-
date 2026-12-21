@@ -135,6 +135,46 @@ jobs:
             throw "CUDA LibTorch CMake package was not found."
           }
 
+      - name: Add the missing Intel MKL 2021.4 runtime DLLs required by LibTorch 2.3.0
+        shell: pwsh
+        run: |
+          $downloadDir = "$env:GITHUB_WORKSPACE\mkl-download"
+          $extractDir = "$env:GITHUB_WORKSPACE\mkl-runtime"
+          New-Item -ItemType Directory -Force -Path $downloadDir,$extractDir | Out-Null
+          $package = "$downloadDir\intelmkl.redist.win-x64.2021.4.0.640.zip"
+          $url = "https://api.nuget.org/v3-flatcontainer/intelmkl.redist.win-x64/2021.4.0.640/intelmkl.redist.win-x64.2021.4.0.640.nupkg"
+          curl.exe -L --fail --retry 5 --retry-delay 3 $url -o $package
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path $package) -or (Get-Item $package).Length -lt 100000) {
+            throw "Could not download the Intel MKL 2021.4.0.640 redistributable package."
+          }
+          Expand-Archive -Path $package -DestinationPath $extractDir -Force
+          $nativeDir = Join-Path $extractDir "runtimes\win-x64\native"
+          $requiredMkl = Join-Path $nativeDir "mkl_def.1.dll"
+          if (!(Test-Path $requiredMkl)) {
+            $found = Get-ChildItem $extractDir -Filter "mkl_def.1.dll" -File -Recurse |
+              Select-Object -First 1
+            if ($found) { $nativeDir = $found.Directory.FullName }
+          }
+          if (!(Test-Path (Join-Path $nativeDir "mkl_def.1.dll"))) {
+            throw "Intel MKL package did not contain mkl_def.1.dll in its Windows x64 runtime."
+          }
+          $mklDlls = @(Get-ChildItem $nativeDir -Filter "*.dll" -File)
+          if ($mklDlls.Count -lt 5) {
+            throw "Intel MKL runtime folder looks incomplete: only $($mklDlls.Count) DLL files found."
+          }
+          Copy-Item (Join-Path $nativeDir "*.dll") -Destination "$env:LIBTORCH_ROOT\lib" -Force
+          if (!(Test-Path "$env:LIBTORCH_ROOT\lib\mkl_def.1.dll")) {
+            throw "mkl_def.1.dll was not copied beside the LibTorch runtime."
+          }
+          Write-Host "[PASS] Added $($mklDlls.Count) Intel MKL runtime DLLs beside LibTorch."
+          @"
+          Intel MKL redistributable runtime
+          Package: intelmkl.redist.win-x64
+          Version: 2021.4.0.640
+          Source: https://www.nuget.org/packages/intelmkl.redist.win-x64/2021.4.0.640
+          Added because the Windows LibTorch 2.3.0+cu118 distribution omits mkl_def.1.dll.
+          "@ | Set-Content -Path "$env:GITHUB_WORKSPACE\mkl-runtime-notice.txt" -Encoding UTF8
+
       - name: Configure C++ application
         shell: pwsh
         run: |
