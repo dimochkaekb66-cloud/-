@@ -1,16 +1,16 @@
-name: BRO AI 0.12.1 — GPU diagnostics
+name: BRO AI 0.12.2 — GPU diagnostics
 
 on:
   push:
     branches:
-      - bro-ai-0.12.1-gpu-diagnostics
+      - bro-ai-0.12.2-gpu-probe-fix
   workflow_dispatch:
 
 permissions:
   contents: write
 
 concurrency:
-  group: bro-ai-gpu-diagnostics-0121
+  group: bro-ai-gpu-probe-fix-0122
   cancel-in-progress: false
 
 jobs:
@@ -217,7 +217,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "windeployqt failed for BRO_AI_Updater.exe." }
 
           @"
-          BRO AI 0.12.1 — AMD GPU diagnostics package
+          BRO AI 0.12.2 — AMD GPU diagnostics package
 
           Start BRO_AI.exe. The launcher prepares the bundled ZLUDA runtime and
           detects an installed AMD HIP SDK automatically. No PowerShell command
@@ -238,7 +238,7 @@ jobs:
           Compress-Archive -Path "$package\*" -DestinationPath $archivePath -CompressionLevel Optimal
           Get-Item $archivePath | Format-List Name,Length,FullName
 
-      - name: Prepare compact update from existing GPU 0.12.0 installation
+      - name: Prepare compact update from existing GPU 0.12.1 installation
         shell: pwsh
         run: |
           $package = "$env:GITHUB_WORKSPACE\package-gpu"
@@ -277,8 +277,8 @@ jobs:
 
           $manifest = [ordered]@{
             schema_version = 1
-            baseline_version = "0.12.0"
-            target_version = "0.12.1"
+            baseline_version = "0.12.1"
+            target_version = "0.12.2"
             incremental_updates_available = $true
             files = @($manifestFiles)
           }
@@ -350,7 +350,7 @@ jobs:
       - name: Upload build and compact-update artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: BRO_AI-0.12.1-GPU-Diagnostics-Windows
+          name: BRO_AI-0.12.2-GPU-Diagnostics-Windows
           path: |
             BRO_AI-Windows-x64-GPU-ZLUDA-Experimental.zip
             BRO_AI-update-manifest.json
@@ -359,20 +359,20 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
-      - name: Publish stable 0.12.1 release
-        if: github.ref == 'refs/heads/bro-ai-0.12.1-gpu-diagnostics'
+      - name: Publish stable 0.12.2 release
+        if: github.ref == 'refs/heads/bro-ai-0.12.2-gpu-probe-fix'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.12.1
-          name: BRO AI 0.12.1 — GPU diagnostics
+          tag_name: v0.12.2
+          name: BRO AI 0.12.2 — GPU diagnostics
           target_commitish: ${{ github.sha }}
           draft: false
           prerelease: false
           overwrite_files: true
           body: |
-            BRO AI 0.12.1 adds detailed GPU compatibility diagnostics for the experimental AMD/ZLUDA build.
+            BRO AI 0.12.2 fixes the GPU self-test: CPU reference weights are now copied with autograd disabled, and weight-copy and GPU-transfer failures are reported as separate stages.
 
-            Updating an existing 0.12.0 GPU installation: use BRO AI's built-in updater.
+            Updating an existing 0.12.1 GPU installation: use BRO AI's built-in updater.
             The updater receives only the changed launcher, core application and bundled
             ZLUDA runtime files. Existing LibTorch DLLs, model checkpoints, chats and
             training data are not included in the compact patch.
