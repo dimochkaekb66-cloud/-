@@ -1,4 +1,4 @@
-name: BRO AI 0.12.3 — LibTorch 2.3.0 GPU validation
+name: BRO AI 0.12.3 — LibTorch 2.4.0 GPU validation
 
 on:
   push:
@@ -10,7 +10,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: bro-ai-torch230-gpu-validation-inapp-0123-v2
+  group: bro-ai-torch240-gpu-validation-inapp-0123-v3
   cancel-in-progress: false
 
 jobs:
@@ -123,19 +123,19 @@ jobs:
             throw "Unexpected Ninja version: $installedVersion"
           }
           Write-Host "[PASS] Ninja $installedVersion"
-      - name: Download CUDA-enabled LibTorch 2.3.0 (RX 9060 XT reference version)
+      - name: Download CUDA-enabled LibTorch 2.4.0 (RX 9060 XT reference version)
         shell: pwsh
         run: |
           $downloadDir = "$env:GITHUB_WORKSPACE\libtorch-download"
           New-Item -ItemType Directory -Force -Path $downloadDir | Out-Null
-          curl.exe -L --fail --retry 5 --retry-delay 3 "https://download.pytorch.org/libtorch/cu118/libtorch-win-shared-with-deps-2.3.0%2Bcu118.zip" -o "$downloadDir\libtorch-cu118.zip"
+          curl.exe -L --fail --retry 5 --retry-delay 3 "https://download.pytorch.org/libtorch/cu118/libtorch-win-shared-with-deps-2.4.0%2Bcu118.zip" -o "$downloadDir\libtorch-cu118.zip"
           Expand-Archive -Path "$downloadDir\libtorch-cu118.zip" -DestinationPath "$env:GITHUB_WORKSPACE" -Force
           "LIBTORCH_ROOT=$env:GITHUB_WORKSPACE\libtorch" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           if (!(Test-Path "$env:GITHUB_WORKSPACE\libtorch\share\cmake\Torch\TorchConfig.cmake")) {
             throw "CUDA LibTorch CMake package was not found."
           }
 
-      - name: Add the missing Intel MKL 2021.4 runtime DLLs required by LibTorch 2.3.0
+      - name: Add the missing Intel MKL 2021.4 runtime DLLs required by LibTorch 2.4.0
         shell: pwsh
         run: |
           $downloadDir = "$env:GITHUB_WORKSPACE\mkl-download"
@@ -172,7 +172,7 @@ jobs:
           Package: intelmkl.redist.win-x64
           Version: 2021.4.0.640
           Source: https://www.nuget.org/packages/intelmkl.redist.win-x64/2021.4.0.640
-          Added because the Windows LibTorch 2.3.0+cu118 distribution omits mkl_def.1.dll.
+          Added because the Windows LibTorch 2.4.0+cu118 distribution omits mkl_def.1.dll.
           "@ | Set-Content -Path "$env:GITHUB_WORKSPACE\mkl-runtime-notice.txt" -Encoding UTF8
 
       - name: Configure C++ application
@@ -269,7 +269,7 @@ jobs:
           Start BRO_AI.exe. The launcher prepares the bundled ZLUDA runtime and
           detects an installed AMD HIP SDK automatically.
 
-          This candidate uses CUDA-enabled LibTorch 2.3.0+cu118, matching the
+          This candidate uses CUDA-enabled LibTorch 2.4.0+cu118, matching the
           published RX 9060 XT / gfx1200 reference stack with ZLUDA v6-preview.69
           and HIP SDK 6.4. A current AMD graphics driver and compatible HIP SDK
           must still be installed.
@@ -281,7 +281,7 @@ jobs:
 
           Existing 0.12.0 installations can receive this candidate through BRO AI's
           built-in updater. The update includes only changed files, including the
-          compatible LibTorch 2.3.0 runtime. User data remains under %LOCALAPPDATA%\BRO_AI.
+          compatible LibTorch 2.4.0 runtime. User data remains under %LOCALAPPDATA%\BRO_AI.
           "@ | Set-Content -Path "$package\GPU_ONE_CLICK_README.txt" -Encoding UTF8
 
           @'
@@ -509,7 +509,7 @@ jobs:
 
             Existing BRO AI 0.12.0 installations can update from inside the app:
             the updater downloads only files that changed between 0.12.0 and 0.12.3.
-            The patch includes the LibTorch 2.3.0 runtime files required by this GPU build.
+            The patch includes the LibTorch 2.4.0 runtime files required by this GPU build.
             Existing chats, model checkpoints and training data remain under %LOCALAPPDATA%\BRO_AI.
 
             The updater validates every downloaded file with SHA-256 before applying it.
