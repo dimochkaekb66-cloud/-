@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(BRO_AI VERSION 0.12.2 LANGUAGES CXX)
+project(BRO_AI VERSION 0.12.3 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -72,6 +72,14 @@ if(BUILD_TESTING)
     add_executable(bro_ai_native_test tests/native_smoke_test.cpp)
     target_link_libraries(bro_ai_native_test PRIVATE bro_core)
     add_test(NAME native_model_smoke COMMAND bro_ai_native_test)
+
+    add_executable(BRO_AI_GPU_Smoke tests/gpu_training_test.cpp)
+    target_link_libraries(BRO_AI_GPU_Smoke PRIVATE bro_core Qt6::Core)
+    add_test(NAME gpu_training_smoke COMMAND BRO_AI_GPU_Smoke)
+    set_tests_properties(gpu_training_smoke PROPERTIES
+        SKIP_RETURN_CODE 77
+        TIMEOUT 180
+    )
 
     add_executable(bro_ai_web_policy_test
         tests/web_source_policy_test.cpp
