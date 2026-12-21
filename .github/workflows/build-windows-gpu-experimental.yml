@@ -306,6 +306,25 @@ jobs:
       - name: Prepare compact in-app update from installed 0.12.0
         shell: pwsh
         run: |
+          # The full package ZIP is already complete. Remove intermediate build and
+          # extracted dependency folders before downloading the old baseline ZIP and
+          # producing per-file patch assets, so the Windows runner has enough free disk.
+          $temporaryPaths = @(
+            "$env:GITHUB_WORKSPACE\build",
+            "$env:GITHUB_WORKSPACE\libtorch",
+            "$env:GITHUB_WORKSPACE\libtorch-download",
+            "$env:GITHUB_WORKSPACE\mkl-download",
+            "$env:GITHUB_WORKSPACE\mkl-runtime",
+            "$env:GITHUB_WORKSPACE\zluda-download",
+            "$env:GITHUB_WORKSPACE\zluda-extract",
+            "$env:GITHUB_WORKSPACE\gpu-runtime",
+            "$env:GITHUB_WORKSPACE\package-gpu"
+          )
+          foreach ($temporaryPath in $temporaryPaths) {
+            if (Test-Path $temporaryPath) {
+              Remove-Item $temporaryPath -Recurse -Force
+            }
+          }
           $archivePath = "$env:GITHUB_WORKSPACE\BRO_AI-Windows-x64-GPU-ZLUDA-Experimental.zip"
           $baselineDir = "$env:GITHUB_WORKSPACE\baseline-0.12.0"
           New-Item -ItemType Directory -Force -Path $baselineDir | Out-Null
@@ -475,7 +494,7 @@ jobs:
         with:
           tag_name: v0.12.3
           name: BRO AI 0.12.3 — AMD GPU training update
-          target_commitish: \${{ github.sha }}
+          target_commitish: ${{ github.sha }}
           draft: false
           prerelease: false
           overwrite_files: true
