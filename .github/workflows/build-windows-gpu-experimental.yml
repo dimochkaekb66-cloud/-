@@ -322,7 +322,7 @@ jobs:
           Set-Content -Path (Join-Path $releaseDir "SHA256.txt") -Value ($zipHash + "  " + $baseName) -Encoding ASCII
           Get-ChildItem $releaseDir | Select-Object Name,Length | Format-Table -AutoSize
 
-      - name: Upload build and compact-update artifacts
+      - name: Upload full installer and GPU validation artifacts
         uses: actions/upload-artifact@v4
         with:
           name: BRO_AI-0.12.3-GPU-Validation-RC-Windows
