@@ -127,5 +127,6 @@ QString generateText(
 int cpuThreadCount();
 int configureCpuThreads(int requestedThreads);
 bool cudaDeviceAvailable();
+QString cudaDeviceDiagnostic();
 
 } // namespace bro
