@@ -293,7 +293,6 @@ int runLauncher() {
     if (fs::is_directory(gfx1200Library)) hipblasltLibrary = gfx1200Library;
 
     setEnvironmentValue(L"ZLUDA_CC", L"8.6");
-    setEnvironmentValue(L"TORCH_ALLOW_TF32_CUBLAS_OVERRIDE", L"1");
     setEnvironmentValue(L"HIP_PATH", hipRoot.wstring());
     if (fs::is_directory(rocblasLibrary)) {
         setEnvironmentValue(L"ROCBLAS_TENSILE_LIBPATH", rocblasLibrary.wstring());
