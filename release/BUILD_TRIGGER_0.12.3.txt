@@ -6,3 +6,5 @@ Rebuild after adding the missing Intel MKL 2021.4 runtime DLLs required by LibTo
 Rebuild after removing the Release publishing step that returned HTTP 403. The Actions Artifact is the delivery output.
 
 Start isolated artifact-only build after fixing Release permission failure.
+
+Rebuild artifact without duplicate split archive parts; deliver only the canonical ZIP.
