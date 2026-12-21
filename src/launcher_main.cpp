@@ -129,7 +129,7 @@ bool stageZludaRuntime(const fs::path& appDirectory,
 
     std::vector<std::wstring> files{
         L"nvcuda.dll", L"nvml.dll", L"zluda_redirect.dll",
-        L"nvcudart_hybrid64.dll",
+        L"zluda_precompile.exe", L"nvcudart_hybrid64.dll",
         L"cufft64_10.dll", L"cufft64_11.dll", L"cufft64_12.dll",
         L"cusparse64_10.dll", L"cusparse64_11.dll", L"cusparse64_12.dll"
     };
