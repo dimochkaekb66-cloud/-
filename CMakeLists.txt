@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(BRO_AI VERSION 0.11.0 LANGUAGES CXX)
+project(BRO_AI VERSION 0.12.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -26,7 +26,14 @@ target_include_directories(bro_core PUBLIC include)
 target_link_libraries(bro_core PUBLIC Qt6::Core ${TORCH_LIBRARIES})
 target_compile_options(bro_core PUBLIC ${TORCH_CXX_FLAGS})
 
+# The user-facing BRO_AI.exe is a tiny bootstrapper. The actual Qt/LibTorch
+# application is BRO_AI_Core.exe so the bootstrapper can prepare the AMD
+# compatibility runtime before the CUDA-facing LibTorch DLLs are loaded.
 add_executable(BRO_AI WIN32
+    src/launcher_main.cpp
+)
+
+add_executable(BRO_AI_Core WIN32
     src/main.cpp
     src/main_window.cpp
     src/web_training.cpp
@@ -36,8 +43,8 @@ add_executable(BRO_AI WIN32
     config/web_sources.qrc
 )
 
-target_include_directories(BRO_AI PRIVATE include)
-target_link_libraries(BRO_AI PRIVATE
+target_include_directories(BRO_AI_Core PRIVATE include)
+target_link_libraries(BRO_AI_Core PRIVATE
     bro_core
     Qt6::Widgets
     Qt6::Network
@@ -53,10 +60,10 @@ target_link_libraries(BRO_AI_Updater PRIVATE
     Qt6::Network
 )
 
-add_custom_command(TARGET BRO_AI POST_BUILD
+add_custom_command(TARGET BRO_AI_Core POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory
         "${CMAKE_CURRENT_SOURCE_DIR}/config"
-        "$<TARGET_FILE_DIR:BRO_AI>/config"
+        "$<TARGET_FILE_DIR:BRO_AI_Core>/config"
     COMMENT "Copying BRO AI configuration"
 )
 
@@ -81,4 +88,4 @@ if(BUILD_TESTING)
     add_test(NAME web_source_policy COMMAND bro_ai_web_policy_test)
 endif()
 
-install(TARGETS BRO_AI BRO_AI_Updater RUNTIME DESTINATION .)
+install(TARGETS BRO_AI BRO_AI_Core BRO_AI_Updater RUNTIME DESTINATION .)

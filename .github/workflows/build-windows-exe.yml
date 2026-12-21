@@ -124,10 +124,12 @@ jobs:
           $package = "$env:GITHUB_WORKSPACE\package"
           New-Item -ItemType Directory -Force -Path $package | Out-Null
           $exe = "$env:GITHUB_WORKSPACE\build\Release\BRO_AI.exe"
-          if (!(Test-Path $exe)) {
-            throw "BRO_AI.exe was not created."
+          $coreExe = "$env:GITHUB_WORKSPACE\build\Release\BRO_AI_Core.exe"
+          if (!(Test-Path $exe) -or !(Test-Path $coreExe)) {
+            throw "BRO_AI.exe launcher or BRO_AI_Core.exe was not created."
           }
           Copy-Item $exe -Destination $package
+          Copy-Item $coreExe -Destination $package
           $updaterExe = "$env:GITHUB_WORKSPACE\build\Release\BRO_AI_Updater.exe"
           if (!(Test-Path $updaterExe)) { throw "BRO_AI_Updater.exe was not created." }
           Copy-Item $updaterExe -Destination $package
@@ -135,7 +137,7 @@ jobs:
           $config = "$env:GITHUB_WORKSPACE\build\Release\config"
           if (!(Test-Path "$config\web_sources.json")) { throw "BRO AI source registry was not packaged by CMake." }
           Copy-Item $config -Destination $package -Recurse -Force
-          & "$env:QT_ROOT_DIR\bin\windeployqt.exe" --release --compiler-runtime --dir $package "$package\BRO_AI.exe"
+          & "$env:QT_ROOT_DIR\bin\windeployqt.exe" --release --compiler-runtime --dir $package "$package\BRO_AI_Core.exe"
           & "$env:QT_ROOT_DIR\bin\windeployqt.exe" --release --compiler-runtime --dir $package "$package\BRO_AI_Updater.exe"
           @"
           BRO AI — Native C++ Edition

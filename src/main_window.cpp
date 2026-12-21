@@ -271,15 +271,15 @@ QWidget* MainWindow::createTrainingPage() {
     auto* title = new QLabel(QStringLiteral("Обучение BRO AI"), page);
     title->setObjectName(QStringLiteral("pageTitle"));
     auto* subtitle = new QLabel(
-        QStringLiteral("Добавляй TXT-файлы и наблюдай за обучением собственного Transformer."),
+        QStringLiteral("Добавь TXT-файлы, выбери режим и нажми «Начать обучение». BRO AI сама проверит доступное устройство."),
         page);
     subtitle->setObjectName(QStringLiteral("sectionHint"));
     const bool gpuAvailable = cudaDeviceAvailable();
     auto* engineInfo = new QLabel(
         QStringLiteral("Вычислительное ядро: C++ / LibTorch · %1 · %2 потоков")
             .arg(gpuAvailable
-                     ? QStringLiteral("CUDA-совместимый GPU обнаружен")
-                     : QStringLiteral("GPU backend не обнаружен — доступен CPU"))
+                     ? QStringLiteral("видеокарта проверена и готова")
+                     : QStringLiteral("видеокарта не прошла проверку — доступен CPU"))
             .arg(cpuThreadCount()), page);
     engineInfo->setObjectName(QStringLiteral("muted"));
     engineInfo->setWordWrap(true);
@@ -299,19 +299,17 @@ QWidget* MainWindow::createTrainingPage() {
     powerProfileCombo_->setCurrentIndex(1);
 
     useGpuCheck_ = new QCheckBox(
-        QStringLiteral("Использовать GPU, если доступна (CUDA / ZLUDA)"), page);
+        QStringLiteral("Автоматически использовать проверенную видеокарту"), page);
     useGpuCheck_->setChecked(gpuAvailable);
     useGpuCheck_->setEnabled(gpuAvailable);
     useGpuCheck_->setToolTip(
         gpuAvailable
-            ? QStringLiteral("Обучение будет выполняться на обнаруженном CUDA-совместимом устройстве.")
-            : QStringLiteral("Для ускорения на RX 9060 XT нужна отдельная экспериментальная GPU-сборка "
-                             "с CUDA LibTorch и настроенным ZLUDA. Эта сборка пока работает на CPU."));
+            ? QStringLiteral("BRO AI уже проверила основные операции видеокарты и может использовать её для обучения.")
+            : QStringLiteral("Видеокарта не прошла проверку. BRO AI автоматически использует процессор."));
     auto* gpuHint = new QLabel(
         gpuAvailable
-            ? QStringLiteral("GPU готова к обучению.")
-            : QStringLiteral("В обычной CPU-сборке видеокарта не используется. "
-                             "Для AMD RX 9060 XT требуется экспериментальный ZLUDA backend."),
+            ? QStringLiteral("Видеокарта прошла тест. Нажми «Начать обучение» — BRO AI выберет её автоматически.")
+            : QStringLiteral("Совместимая видеокарта не обнаружена или не прошла тест. Обучение будет на CPU."),
         page);
     gpuHint->setObjectName(QStringLiteral("sectionHint"));
     gpuHint->setWordWrap(true);

@@ -78,21 +78,19 @@ CPU thread count is selectable up to the number of logical processors detected. 
 
 The **Учиться до целевого числа ошибок** mode removes the fixed step limit. It evaluates top-1 next-codepoint predictions on a held-out validation sample and stops only after the configured maximum error count is met on three consecutive checks (checks occur every 100 training steps). The default is one incorrect character prediction. This is a strict target and may never be reached on a large or varied corpus; the validation check samples up to 128 context windows, so the exact number of compared predictions depends on the selected context size. Training can always be stopped manually. This count is not the same as cross-entropy loss and is not a count of misspelled words or incorrect answers to questions.
 
-## Experimental AMD GPU build
+## One-click AMD GPU launcher 0.12.0
 
-The normal Windows package remains CPU-only. An additional experimental workflow builds BRO AI against CUDA-enabled LibTorch 2.3.0+cu118, which can be exposed to the AMD Radeon RX 9060 XT through the community ZLUDA + HIP compatibility stack.
+The AMD package now starts through a small `BRO_AI.exe` launcher. It automatically prepares the bundled ZLUDA runtime, detects an installed AMD HIP SDK and then opens `BRO_AI_Core.exe`. No separate PowerShell command or manual ZLUDA staging is needed.
 
-The referenced Windows compatibility project currently identifies the RX 9060 XT (gfx1200) as its validated reference and records a stack of ZLUDA v6-preview.69, AMD HIP SDK 6.4, and LibTorch 2.3.0+cu118. This is not official AMD ROCm training support and does not guarantee that every model operation works. BRO AI runs a small real forward/backward/AdamW test before enabling the GPU checkbox; if that test fails, the app leaves GPU mode disabled. The GPU package is experimental and must be launched through the ZLUDA runner.
+The package still requires a current AMD graphics driver and a compatible AMD HIP SDK (the tested setup used HIP SDK 6.4). The HIP SDK is not bundled into the application. If it is missing, or if runtime preparation fails, BRO AI opens in CPU mode.
 
-Setup overview for the experimental package:
-1. Install a current AMD graphics driver and AMD HIP SDK 6.4 with HIP libraries.
-2. Follow the install instructions in [CUDA-for-AMD-Windows](https://github.com/Speedstu/CUDA-for-AMD-Windows), using its installer with -SkipLibTorch because this BRO AI package already contains CUDA LibTorch.
-3. Extract the separate GPU ZIP. Run BRO_AI.exe through scripts/run-zluda.ps1 from the CUDA-for-AMD-Windows folder, passing the full path to BRO_AI.exe.
-4. In BRO AI, confirm that the training tab reports a tested CUDA-compatible GPU and select **Использовать GPU**. During training, the device label must say GPU; otherwise the run is using CPU.
+Before enabling GPU training, BRO AI runs a real compatibility probe covering forward pass, backpropagation, gradient clipping and AdamW. Runtime detection alone is not considered proof of working GPU training. If the probe fails, the GPU option remains unavailable and training uses the CPU.
 
-The GPU CI workflow installs only the CUDA compiler/runtime/cuBLAS components and builds with the MSVC developer environment plus Ninja; it deliberately avoids the CUDA Visual Studio Integration installer component, which can fail on hosted Windows runners. This build-system workaround does not change the required local AMD/ZLUDA runtime.
+**Compatibility limitation:** the current experimental package keeps CUDA-enabled LibTorch 2.4.0+cu118 so existing large LibTorch files can remain installed during the 0.11.0-to-0.12.0 update. The public AMD/ZLUDA reference setup documents LibTorch 2.3.0+cu118, so the exact 2.4.0 workload still requires validation on the target PC. A successful cloud build is not a hardware test.
 
-A successful GPU detection check alone is not proof of correct computations. The app's startup probe exercises the same major LibTorch operations used by training, but the actual Chekhov corpus run still needs to be validated on the user's machine. ZLUDA is incomplete; keep the CPU package as a fallback. The Windows compatibility project documents unsupported CUDA features and asks users to report numerical or runtime failures.
+To train, open BRO_AI.exe, go to **Обучение**, add TXT data (or collect pages from the built-in **Источники** tab), and click **Начать обучение**. The app selects the checked, validated GPU automatically; otherwise it runs on CPU.
+
+The native trainer still initializes fresh random weights for each training run. It is not yet a pretrained-model fine-tuner or incremental LoRA trainer. Existing checkpoints are protected by a confirmation before they are replaced.
 
 ## Differential updates
 

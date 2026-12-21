@@ -1,17 +1,17 @@
-name: Experimental AMD GPU build (ZLUDA)
+name: BRO AI 0.12.0 — One-click AMD GPU build
 
 on:
   push:
     branches:
-      - bro-ai-0.11.0-gpu-loss-experiment
+      - bro-ai-0.12.0-one-click-trainer
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
-  group: bro-ai-gpu-experimental
-  cancel-in-progress: true
+  group: bro-ai-one-click-gpu
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -160,54 +160,233 @@ jobs:
           $env:PATH = "$env:LIBTORCH_ROOT\lib;$env:QT_ROOT_DIR\bin;$env:PATH"
           ctest --test-dir build --output-on-failure
 
-      - name: Package experimental GPU build
+      - name: Download and verify the pinned ZLUDA runtime
+        shell: pwsh
+        run: |
+          $release = "v6-preview.69"
+          $asset = "zluda-windows-87531d3.zip"
+          $expectedSha256 = "E2959ED17C8DDAE6BF2BF76CF3A7348F577A2548754685D776389DF2220E5D9A"
+          $downloadDir = "$env:GITHUB_WORKSPACE\zluda-download"
+          $extractDir = "$env:GITHUB_WORKSPACE\zluda-extract"
+          $runtimeDir = "$env:GITHUB_WORKSPACE\gpu-runtime\zluda"
+          New-Item -ItemType Directory -Force -Path $downloadDir,$extractDir,$runtimeDir | Out-Null
+          $archive = Join-Path $downloadDir $asset
+          $url = "https://github.com/vosen/ZLUDA/releases/download/$release/$asset"
+          curl.exe -L --fail --retry 5 --retry-delay 3 $url -o $archive
+          if ($LASTEXITCODE -ne 0) { throw "ZLUDA download failed." }
+          $actualSha256 = (Get-FileHash $archive -Algorithm SHA256).Hash.ToUpperInvariant()
+          if ($actualSha256 -ne $expectedSha256) {
+            throw "ZLUDA SHA-256 mismatch. Expected $expectedSha256, got $actualSha256."
+          }
+          Write-Host "[PASS] ZLUDA $release SHA-256 verified."
+          Expand-Archive -Path $archive -DestinationPath $extractDir -Force
+          $zludaExe = Get-ChildItem $extractDir -Filter "zluda.exe" -File -Recurse |
+            Select-Object -First 1
+          if (!$zludaExe) { throw "The verified ZLUDA archive does not contain zluda.exe." }
+          Copy-Item (Join-Path $zludaExe.Directory.FullName "*") -Destination $runtimeDir -Recurse -Force
+          if (!(Test-Path (Join-Path $runtimeDir "zluda.exe"))) {
+            throw "ZLUDA runtime staging failed."
+          }
+          Write-Host "[PASS] Bundled ZLUDA runtime files: $((Get-ChildItem $runtimeDir -File -Recurse).Count)"
+
+      - name: Package one-click GPU application
         shell: pwsh
         run: |
           $package = "$env:GITHUB_WORKSPACE\package-gpu"
           New-Item -ItemType Directory -Force -Path $package | Out-Null
-          $exe = "$env:GITHUB_WORKSPACE\build\BRO_AI.exe"
+          $launcherExe = "$env:GITHUB_WORKSPACE\build\BRO_AI.exe"
+          $coreExe = "$env:GITHUB_WORKSPACE\build\BRO_AI_Core.exe"
           $updaterExe = "$env:GITHUB_WORKSPACE\build\BRO_AI_Updater.exe"
-          if (!(Test-Path $exe) -or !(Test-Path $updaterExe)) {
-            throw "BRO AI executables were not created."
+          foreach ($required in @($launcherExe,$coreExe,$updaterExe)) {
+            if (!(Test-Path $required)) { throw "Required executable was not created: $required" }
           }
-          Copy-Item $exe -Destination $package
+          Copy-Item $launcherExe -Destination $package
+          Copy-Item $coreExe -Destination $package
           Copy-Item $updaterExe -Destination $package
           Copy-Item "$env:LIBTORCH_ROOT\lib\*.dll" -Destination $package
           Copy-Item "$env:NVTOOLSEXT_PATH\bin\x64\nvToolsExt64_1.dll" -Destination $package
+          Copy-Item "$env:GITHUB_WORKSPACE\gpu-runtime" -Destination $package -Recurse -Force
           $config = "$env:GITHUB_WORKSPACE\build\config"
           if (!(Test-Path "$config\web_sources.json")) {
             throw "BRO AI source registry was not packaged by CMake."
           }
           Copy-Item $config -Destination $package -Recurse -Force
-          & "$env:QT_ROOT_DIR\bin\windeployqt.exe" --release --compiler-runtime --dir $package "$package\BRO_AI.exe"
+          & "$env:QT_ROOT_DIR\bin\windeployqt.exe" --release --compiler-runtime --dir $package "$package\BRO_AI_Core.exe"
+          if ($LASTEXITCODE -ne 0) { throw "windeployqt failed for BRO_AI_Core.exe." }
           & "$env:QT_ROOT_DIR\bin\windeployqt.exe" --release --compiler-runtime --dir $package "$package\BRO_AI_Updater.exe"
+          if ($LASTEXITCODE -ne 0) { throw "windeployqt failed for BRO_AI_Updater.exe." }
+
           @"
-          BRO AI 0.11.0 — Experimental AMD GPU package
+          BRO AI 0.12.0 — One-click AMD GPU package
 
-          This build uses CUDA-enabled LibTorch 2.4.0+cu118.
-          It does NOT contain the AMD/ZLUDA compatibility runtime.
+          Start BRO_AI.exe. The launcher prepares the bundled ZLUDA runtime and
+          detects an installed AMD HIP SDK automatically. No PowerShell command
+          or separate ZLUDA setup is required.
 
-          For an RX 9060 XT / gfx1200 system:
-          1. Install a current AMD graphics driver and AMD HIP SDK 6.4 with HIP libraries.
-          2. Follow https://github.com/Speedstu/CUDA-for-AMD-Windows
-             and run scripts/install.ps1 with -SkipLibTorch.
-          3. Extract this BRO AI package.
-          4. In PowerShell, from the CUDA-for-AMD-Windows folder, run:
-             .\scripts\run-zluda.ps1 -Program "C:\path\to\BRO_AI.exe"
-          5. Confirm the BRO AI training page reports a tested CUDA-compatible GPU.
-             The app runs a forward/backward/AdamW startup probe before enabling GPU mode.
+          An AMD graphics driver and compatible AMD HIP SDK must still be installed.
+          BRO AI runs a real forward/backward/AdamW compatibility probe before
+          enabling GPU training. If the probe fails, training remains on the CPU.
 
-          This is experimental and workload-specific. If the startup probe fails,
-          use the standard CPU package. A successful CI build is not a hardware test.
-          Local data remains under %LOCALAPPDATA%\BRO_AI.
-          "@ | Set-Content -Path "$package\GPU_EXPERIMENTAL_README.txt" -Encoding UTF8
-          Compress-Archive -Path "$package\*" -DestinationPath "$env:GITHUB_WORKSPACE\BRO_AI-Windows-x64-GPU-ZLUDA-Experimental.zip" -CompressionLevel Optimal
-          Get-Item "$env:GITHUB_WORKSPACE\BRO_AI-Windows-x64-GPU-ZLUDA-Experimental.zip" | Format-List Name,Length
+          The model, chats and training text stay under %LOCALAPPDATA%\BRO_AI.
+          The update package keeps the already installed LibTorch DLLs and only
+          replaces the application/runtime files that changed.
+          "@ | Set-Content -Path "$package\GPU_ONE_CLICK_README.txt" -Encoding UTF8
 
-      - name: Upload experimental GPU package
+          $updaterSourceHash = (Get-FileHash "$env:GITHUB_WORKSPACE\src\updater_main.cpp" -Algorithm SHA256).Hash.ToLowerInvariant()
+          Set-Content -Path "$package\BRO_AI_Updater.buildinfo" -Value $updaterSourceHash -NoNewline -Encoding ASCII
+          $archivePath = "$env:GITHUB_WORKSPACE\BRO_AI-Windows-x64-GPU-ZLUDA-Experimental.zip"
+          Compress-Archive -Path "$package\*" -DestinationPath $archivePath -CompressionLevel Optimal
+          Get-Item $archivePath | Format-List Name,Length,FullName
+
+      - name: Prepare compact update from existing GPU 0.11.0 installation
+        shell: pwsh
+        run: |
+          $package = "$env:GITHUB_WORKSPACE\package-gpu"
+          $patchDir = "$env:GITHUB_WORKSPACE\update-assets"
+          New-Item -ItemType Directory -Force -Path $patchDir | Out-Null
+
+          $files = @()
+          $files += Get-Item "$package\BRO_AI.exe"
+          $files += Get-Item "$package\BRO_AI_Core.exe"
+          $files += Get-ChildItem "$package\gpu-runtime\zluda" -File -Recurse
+          if ($files.Count -gt 200) { throw "The patch contains more than the updater's 200-file safety limit." }
+
+          $manifestFiles = @()
+          foreach ($file in $files) {
+            $relative = $file.FullName.Substring($package.Length + 1).Replace('\','/')
+            if ($file.Length -le 0 -or $file.Length -gt 300MB) {
+              throw "A patch file is outside the updater's supported 1..300 MiB range: $relative ($($file.Length) bytes)"
+            }
+            $newHash = (Get-FileHash $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            $pathHash = [System.Security.Cryptography.SHA256]::Create()
+            try {
+              $pathBytes = [System.Text.Encoding]::UTF8.GetBytes($relative)
+              $assetId = [System.Convert]::ToHexString($pathHash.ComputeHash($pathBytes)).ToLowerInvariant()
+            } finally {
+              $pathHash.Dispose()
+            }
+            $assetName = "file-$assetId.bin"
+            Copy-Item $file.FullName (Join-Path $patchDir $assetName) -Force
+            $manifestFiles += [ordered]@{
+              path = $relative
+              asset_name = $assetName
+              sha256 = $newHash
+              size = [int64]$file.Length
+            }
+          }
+
+          $manifest = [ordered]@{
+            schema_version = 1
+            baseline_version = "0.11.0"
+            target_version = "0.12.0"
+            incremental_updates_available = $true
+            files = @($manifestFiles)
+          }
+          $manifest | ConvertTo-Json -Depth 8 |
+            Set-Content -Path "$env:GITHUB_WORKSPACE\BRO_AI-update-manifest.json" -Encoding UTF8
+          Write-Host "[PASS] Created compact update manifest for $($manifestFiles.Count) files."
+          Get-ChildItem $patchDir | Measure-Object -Property Length -Sum | Format-List Count,Sum
+
+      - name: Split full ZIP for fallback download
+        shell: pwsh
+        run: |
+          $archivePath = "$env:GITHUB_WORKSPACE\BRO_AI-Windows-x64-GPU-ZLUDA-Experimental.zip"
+          $releaseDir = "$env:GITHUB_WORKSPACE\release-assets"
+          $baseName = "BRO_AI-Windows-x64-GPU-ZLUDA-Experimental.zip"
+          New-Item -ItemType Directory -Force -Path $releaseDir | Out-Null
+          $partBytes = [int64](1500 * 1024 * 1024)
+          $input = [System.IO.File]::OpenRead($archivePath)
+          $partNames = @()
+          $partIndex = 1
+          $totalBytes = 0
+          try {
+            while ($input.Position -lt $input.Length) {
+              $partName = "{0}.part{1:D2}" -f $baseName,$partIndex
+              $partPath = Join-Path $releaseDir $partName
+              $output = [System.IO.File]::Create($partPath)
+              $buffer = New-Object byte[] (8 * 1024 * 1024)
+              $remaining = [Math]::Min($partBytes,$input.Length - $input.Position)
+              try {
+                while ($remaining -gt 0) {
+                  $wanted = [int][Math]::Min($buffer.Length,$remaining)
+                  $read = $input.Read($buffer,0,$wanted)
+                  if ($read -le 0) { throw "Unexpected end of ZIP while splitting the archive." }
+                  $output.Write($buffer,0,$read)
+                  $remaining -= $read
+                  $totalBytes += $read
+                }
+              } finally {
+                $output.Dispose()
+              }
+              $partNames += $partName
+              Write-Host "[PASS] Created $partName"
+              $partIndex++
+            }
+          } finally {
+            $input.Dispose()
+          }
+          if ($totalBytes -ne (Get-Item $archivePath).Length) { throw "ZIP split size mismatch." }
+
+          $quotedParts = @($partNames | ForEach-Object { '"' + $_ + '"' })
+          $joinCommand = "copy /b " + ($quotedParts -join "+") + ' "' + $baseName + '" >nul'
+          $joinLines = @(
+            "@echo off",
+            "setlocal",
+            "if exist " + '"' + $baseName + '"' + " del " + '"' + $baseName + '"',
+            $joinCommand,
+            "if errorlevel 1 (",
+            "  echo Failed to join archive parts.",
+            "  exit /b 1",
+            ")",
+            "echo Archive joined successfully: $baseName",
+            "echo Verify SHA256.txt before extracting.",
+            "pause"
+          )
+          Set-Content -Path (Join-Path $releaseDir "JOIN_PARTS.bat") -Value $joinLines -Encoding ASCII
+          $zipHash = (Get-FileHash $archivePath -Algorithm SHA256).Hash.ToLowerInvariant()
+          Set-Content -Path (Join-Path $releaseDir "SHA256.txt") -Value ($zipHash + "  " + $baseName) -Encoding ASCII
+          Get-ChildItem $releaseDir | Select-Object Name,Length | Format-Table -AutoSize
+
+      - name: Upload build and compact-update artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: BRO_AI-Windows-x64-GPU-ZLUDA-Experimental
-          path: BRO_AI-Windows-x64-GPU-ZLUDA-Experimental.zip
+          name: BRO_AI-0.12.0-One-Click-GPU-Windows
+          path: |
+            BRO_AI-Windows-x64-GPU-ZLUDA-Experimental.zip
+            BRO_AI-update-manifest.json
+            update-assets/*
+            release-assets/*
           if-no-files-found: error
           compression-level: 0
+
+      - name: Publish stable 0.12.0 release
+        if: github.ref == 'refs/heads/bro-ai-0.12.0-one-click-trainer'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.12.0
+          name: BRO AI 0.12.0 — One-click Trainer (AMD GPU)
+          target_commitish: ${{ github.sha }}
+          draft: false
+          prerelease: false
+          overwrite_files: true
+          body: |
+            BRO AI 0.12.0 adds a one-click launcher for the experimental AMD GPU build.
+
+            Updating an existing 0.11.0 GPU installation: use BRO AI's built-in updater.
+            The updater receives only the changed launcher, core application and bundled
+            ZLUDA runtime files. Existing LibTorch DLLs, model checkpoints, chats and
+            training data are not included in the compact patch.
+
+            Fresh installation: download every .partNN file, place them together,
+            run JOIN_PARTS.bat, verify the result against SHA256.txt, then extract it.
+
+            The launcher automatically prepares the bundled ZLUDA compatibility files
+            and detects an installed AMD HIP SDK. AMD graphics drivers and a compatible
+            HIP SDK are still prerequisites. GPU use is enabled only after BRO AI's
+            real forward/backward/AdamW startup probe passes; otherwise training uses CPU.
+
+            This is experimental AMD GPU support, not official AMD ROCm support.
+          files: |
+            release-assets/*
+            BRO_AI-update-manifest.json
+            update-assets/*
