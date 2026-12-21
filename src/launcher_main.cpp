@@ -315,6 +315,7 @@ int runLauncher(bool gpuSmokeTest) {
     if (fs::is_directory(gfx1200Library)) hipblasltLibrary = gfx1200Library;
 
     setEnvironmentValue(L"ZLUDA_CC", L"8.6");
+    setEnvironmentValue(L"TORCH_ALLOW_TF32_CUBLAS_OVERRIDE", L"1");
     setEnvironmentValue(L"HIP_PATH", hipRoot.wstring());
     if (fs::is_directory(rocblasLibrary)) {
         setEnvironmentValue(L"ROCBLAS_TENSILE_LIBPATH", rocblasLibrary.wstring());
@@ -332,11 +333,18 @@ int runLauncher(bool gpuSmokeTest) {
 
     if (!startProcess(zludaExecutable, commandLine, appDirectory, &processInfo)) {
         const DWORD code = GetLastError();
+        if (gpuSmokeTest) {
+            MessageBoxW(nullptr,
+                        (L"Не удалось запустить GPU-тест через ZLUDA. CPU-подмена запрещена.\n\n"
+                         L"Код Windows: " + std::to_wstring(code)).c_str(),
+                        L"BRO AI GPU test", MB_OK | MB_ICONERROR);
+            return 6;
+        }
         MessageBoxW(nullptr,
                     (L"Не удалось запустить графический режим. BRO AI попробует CPU.\n\n"
                      L"Код Windows: " + std::to_wstring(code)).c_str(),
                     L"BRO AI", MB_OK | MB_ICONWARNING);
-        return gpuSmokeTest ? 6 : launchCoreDirectly(targetExecutable, appDirectory);
+        return launchCoreDirectly(targetExecutable, appDirectory);
     }
 
     if (gpuSmokeTest) {
