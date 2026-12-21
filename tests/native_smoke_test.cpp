@@ -5,6 +5,8 @@
 #include <QFile>
 #include <QTemporaryDir>
 
+#include <torch/cuda.h>
+
 #include <atomic>
 #include <cmath>
 #include <iostream>
@@ -45,6 +47,33 @@ int main(int argc, char* argv[]) {
         !QFile::exists(checkpoint) || !std::isfinite(result.smoothedLoss)) {
         std::cerr << "Training or checkpoint smoke test failed\n";
         return 2;
+    }
+
+    if (!torch::cuda::is_available()) {
+        auto forcedGpuConfig = bro::trainingConfigForPreset(0, 1);
+        forcedGpuConfig.blockSize = 64;
+        forcedGpuConfig.embedding = 128;
+        forcedGpuConfig.layers = 2;
+        forcedGpuConfig.heads = 4;
+        forcedGpuConfig.batchSize = 1;
+        forcedGpuConfig.useGpu = true;
+        const QString forcedGpuCheckpoint =
+            QDir(temporary.path()).filePath(QStringLiteral("must_not_fall_back.pt"));
+        bool rejectedCpuFallback = false;
+        try {
+            (void)bro::trainModel(
+                text, forcedGpuCheckpoint.toStdString(), 1, forcedGpuConfig,
+                [](int, int, double, double, int64_t, int64_t) {},
+                stopRequested);
+        } catch (const std::exception& exception) {
+            rejectedCpuFallback =
+                std::string(exception.what()).find("CPU fallback") != std::string::npos;
+        }
+        if (!rejectedCpuFallback || QFile::exists(forcedGpuCheckpoint)) {
+            std::cerr << "Explicit GPU request unexpectedly fell back to CPU\n";
+            return 7;
+        }
+        std::cout << "Explicit GPU request correctly refused CPU fallback\n";
     }
 
     auto targetConfig = bro::trainingConfigForPreset(0, 4);
