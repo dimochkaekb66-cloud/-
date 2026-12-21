@@ -372,37 +372,3 @@ jobs:
             release-assets/*
           if-no-files-found: error
           compression-level: 0
-
-      - name: Publish 0.12.3 GPU validation release candidate
-        if: github.ref == 'refs/heads/bro-ai-0.12.3-torch230-gpu-validation'
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v0.12.3-rc.1
-          name: BRO AI 0.12.3 RC — RX 9060 XT GPU validation
-          target_commitish: ${{ github.sha }}
-          draft: false
-          prerelease: true
-          overwrite_files: true
-          body: |
-            This is a validation candidate, not a stable release.
-
-            It switches the CUDA-enabled LibTorch runtime from 2.4.0+cu118 to
-            2.3.0+cu118 to match the published RX 9060 XT / gfx1200 reference
-            stack: ZLUDA v6-preview.69 and AMD HIP SDK 6.4.
-
-            Run RUN_GPU_TEST.bat after installation. The test attempts three real
-            trainModel()/AdamW steps through ZLUDA, verifies usedGpu=true, and
-            saves/reloads a temporary checkpoint. It writes its result to
-            %LOCALAPPDATA%\BRO_AI\gpu_training_test.txt. The test does not
-            silently fall back to CPU.
-
-            This candidate requires a full package installation because the
-            large LibTorch runtime DLLs changed. Do not use the 0.12.2 updater
-            for this candidate. User models, chats and training text remain
-            in %LOCALAPPDATA%\BRO_AI and are not part of the installer.
-
-            Hosted GitHub Actions runners have no physical AMD GPU; their GPU
-            integration test is expected to be SKIPPED. A successful CI build
-            does not count as a hardware validation pass.
-          files: |
-            release-assets/*
