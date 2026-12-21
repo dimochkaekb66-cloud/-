@@ -303,65 +303,195 @@ jobs:
           Compress-Archive -Path "$package\*" -DestinationPath $archivePath -CompressionLevel Optimal
           Get-Item $archivePath | Format-List Name,Length,FullName
 
-      - name: Split full ZIP for fallback download
+      - name: Prepare compact in-app update from installed 0.12.0
         shell: pwsh
         run: |
           $archivePath = "$env:GITHUB_WORKSPACE\BRO_AI-Windows-x64-GPU-ZLUDA-Experimental.zip"
-          $releaseDir = "$env:GITHUB_WORKSPACE\release-assets"
-          $baseName = "BRO_AI-Windows-x64-GPU-ZLUDA-Experimental.zip"
-          New-Item -ItemType Directory -Force -Path $releaseDir | Out-Null
-          $partBytes = [int64](1500 * 1024 * 1024)
-          $input = [System.IO.File]::OpenRead($archivePath)
-          $partNames = @()
-          $partIndex = 1
-          $totalBytes = 0
-          try {
-            while ($input.Position -lt $input.Length) {
-              $partName = "{0}.part{1:D2}" -f $baseName,$partIndex
-              $partPath = Join-Path $releaseDir $partName
-              $output = [System.IO.File]::Create($partPath)
-              $buffer = New-Object byte[] (8 * 1024 * 1024)
-              $remaining = [Math]::Min($partBytes,$input.Length - $input.Position)
-              try {
-                while ($remaining -gt 0) {
-                  $wanted = [int][Math]::Min($buffer.Length,$remaining)
-                  $read = $input.Read($buffer,0,$wanted)
-                  if ($read -le 0) { throw "Unexpected end of ZIP while splitting the archive." }
-                  $output.Write($buffer,0,$read)
-                  $remaining -= $read
-                  $totalBytes += $read
-                }
-              } finally {
-                $output.Dispose()
-              }
-              $partNames += $partName
-              Write-Host "[PASS] Created $partName"
-              $partIndex++
-            }
-          } finally {
-            $input.Dispose()
-          }
-          if ($totalBytes -ne (Get-Item $archivePath).Length) { throw "ZIP split size mismatch." }
+          $baselineDir = "$env:GITHUB_WORKSPACE\baseline-0.12.0"
+          New-Item -ItemType Directory -Force -Path $baselineDir | Out-Null
+          $part01 = Join-Path $baselineDir "baseline.part01"
+          $part02 = Join-Path $baselineDir "baseline.part02"
+          $baselineZip = Join-Path $baselineDir "baseline-0.12.0.zip"
+          $baseUrl = "https://github.com/dimochkaekb66-cloud/-/releases/download/v0.12.0"
+          curl.exe -L --fail --retry 5 --retry-delay 3 "$baseUrl/BRO_AI-Windows-x64-GPU-ZLUDA-Experimental.zip.part01" -o $part01
+          if ($LASTEXITCODE -ne 0) { throw "Could not download baseline 0.12.0 part 1." }
+          curl.exe -L --fail --retry 5 --retry-delay 3 "$baseUrl/BRO_AI-Windows-x64-GPU-ZLUDA-Experimental.zip.part02" -o $part02
+          if ($LASTEXITCODE -ne 0) { throw "Could not download baseline 0.12.0 part 2." }
 
-          $quotedParts = @($partNames | ForEach-Object { '"' + $_ + '"' })
-          $joinCommand = "copy /b " + ($quotedParts -join "+") + ' "' + $baseName + '" >nul'
-          $joinLines = @(
-            "@echo off",
-            "setlocal",
-            "if exist " + '"' + $baseName + '"' + " del " + '"' + $baseName + '"',
-            $joinCommand,
-            "if errorlevel 1 (",
-            "  echo Failed to join archive parts.",
-            "  exit /b 1",
-            ")",
-            "echo Archive joined successfully: $baseName",
-            "echo Verify SHA256.txt before extracting.",
-            "pause"
-          )
-          Set-Content -Path (Join-Path $releaseDir "JOIN_PARTS.bat") -Value $joinLines -Encoding ASCII
-          $zipHash = (Get-FileHash $archivePath -Algorithm SHA256).Hash.ToLowerInvariant()
-          Set-Content -Path (Join-Path $releaseDir "SHA256.txt") -Value ($zipHash + "  " + $baseName) -Encoding ASCII
-          Get-ChildItem $releaseDir | Select-Object Name,Length | Format-Table -AutoSize
+          $expectedPart01 = [int64]1572864000
+          $expectedPart02 = [int64]1104272947
+          if ((Get-Item $part01).Length -ne $expectedPart01 -or
+              (Get-Item $part02).Length -ne $expectedPart02) {
+            throw "Downloaded 0.12.0 baseline ZIP parts have unexpected sizes."
+          }
+
+          $joined = [System.IO.File]::Create($baselineZip)
+          try {
+            foreach ($part in @($part01,$part02)) {
+              $input = [System.IO.File]::OpenRead($part)
+              try { $input.CopyTo($joined) } finally { $input.Dispose() }
+            }
+          } finally { $joined.Dispose() }
+          if ((Get-Item $baselineZip).Length -ne ($expectedPart01 + $expectedPart02)) {
+            throw "The reconstructed 0.12.0 baseline ZIP has an invalid size."
+          }
+
+          Add-Type -AssemblyName System.IO.Compression
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $oldArchive = [System.IO.Compression.ZipFile]::OpenRead($baselineZip)
+          $newArchive = [System.IO.Compression.ZipFile]::OpenRead($archivePath)
+          $patchDir = "$env:GITHUB_WORKSPACE\update-assets"
+          if (Test-Path $patchDir) { Remove-Item $patchDir -Recurse -Force }
+          New-Item -ItemType Directory -Force -Path $patchDir | Out-Null
+
+          function Get-StreamSha256([System.IO.Stream]$stream) {
+            $sha = [System.Security.Cryptography.SHA256]::Create()
+            try {
+              $bytes = $sha.ComputeHash($stream)
+              return ([System.BitConverter]::ToString($bytes).Replace("-","").ToLowerInvariant())
+            } finally { $sha.Dispose() }
+          }
+
+          try {
+            $oldEntries = [System.Collections.Generic.Dictionary[string,System.IO.Compression.ZipArchiveEntry]]::new([System.StringComparer]::OrdinalIgnoreCase)
+            foreach ($entry in $oldArchive.Entries) {
+              if (!$entry.FullName.EndsWith("/")) {
+                $oldEntries[$entry.FullName.Replace("\","/")] = $entry
+              }
+            }
+
+            $oldUpdaterInfo = $oldEntries["BRO_AI_Updater.buildinfo"]
+            $newUpdaterInfo = $newArchive.GetEntry("BRO_AI_Updater.buildinfo")
+            $oldUpdaterExe = $oldEntries["BRO_AI_Updater.exe"]
+            if (!$oldUpdaterInfo -or !$newUpdaterInfo -or !$oldUpdaterExe) {
+              throw "The installed 0.12.0 package does not contain the updater bootstrap files."
+            }
+            $oldInfoStream = $oldUpdaterInfo.Open()
+            $newInfoStream = $newUpdaterInfo.Open()
+            try {
+              $oldInfoHash = Get-StreamSha256 $oldInfoStream
+              $newInfoHash = Get-StreamSha256 $newInfoStream
+            } finally {
+              $oldInfoStream.Dispose()
+              $newInfoStream.Dispose()
+            }
+            if ($oldInfoHash -ne $newInfoHash) {
+              throw "The 0.12.0 updater bootstrap differs from this build; a safe in-app patch cannot replace a running updater."
+            }
+
+            $manifestFiles = [System.Collections.Generic.List[object]]::new()
+            [int64]$totalPatchBytes = 0
+            $maxFileBytes = [int64](300 * 1024 * 1024)
+
+            foreach ($entry in $newArchive.Entries) {
+              if ($entry.FullName.EndsWith("/")) { continue }
+              $relative = $entry.FullName.Replace("\","/")
+              if ($relative -eq "BRO_AI_Updater.exe" -or
+                  $relative -eq "BRO_AI_Updater.buildinfo") {
+                continue
+              }
+              if ($entry.Length -le 0) { continue }
+              if ($entry.Length -gt $maxFileBytes) {
+                throw "A changed file exceeds the existing updater's 300 MiB limit: $relative ($($entry.Length) bytes)."
+              }
+
+              $newStream = $entry.Open()
+              try { $newHash = Get-StreamSha256 $newStream } finally { $newStream.Dispose() }
+
+              $oldHash = ""
+              if ($oldEntries.ContainsKey($relative)) {
+                $oldStream = $oldEntries[$relative].Open()
+                try { $oldHash = Get-StreamSha256 $oldStream } finally { $oldStream.Dispose() }
+              }
+
+              if ($newHash -eq $oldHash) { continue }
+              if ($manifestFiles.Count -ge 200) {
+                throw "The update exceeds the existing updater's 200-file limit."
+              }
+
+              $pathSha = [System.Security.Cryptography.SHA256]::Create()
+              try {
+                $assetId = ([System.BitConverter]::ToString(
+                  $pathSha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($relative))
+                ).Replace("-","").ToLowerInvariant())
+              } finally { $pathSha.Dispose() }
+              $assetName = "file-$assetId.bin"
+              $assetPath = Join-Path $patchDir $assetName
+
+              $sourceStream = $entry.Open()
+              $outputStream = [System.IO.File]::Create($assetPath)
+              try { $sourceStream.CopyTo($outputStream) }
+              finally {
+                $sourceStream.Dispose()
+                $outputStream.Dispose()
+              }
+              if ((Get-Item $assetPath).Length -ne $entry.Length) {
+                throw "Patch asset size mismatch for $relative."
+              }
+
+              $manifestFiles.Add([ordered]@{
+                path = $relative
+                asset_name = $assetName
+                sha256 = $newHash
+                size = [int64]$entry.Length
+              })
+              $totalPatchBytes += [int64]$entry.Length
+              Write-Host "[PATCH] $relative ($($entry.Length) bytes)"
+            }
+
+            if ($manifestFiles.Count -eq 0) {
+              throw "No changed files were found between 0.12.0 and 0.12.3."
+            }
+
+            $versionText = Get-Content "include/bro/version.hpp" -Raw
+            if ($versionText -notmatch 'BRO_AI_VERSION\s+"([^"]+)"') {
+              throw "BRO_AI_VERSION is missing from include/bro/version.hpp."
+            }
+            $targetVersion = $Matches[1]
+            if ($targetVersion -ne "0.12.3") {
+              throw "Unexpected target version for the in-app update: $targetVersion."
+            }
+
+            $manifest = [ordered]@{
+              schema_version = 1
+              baseline_version = "0.12.0"
+              target_version = $targetVersion
+              incremental_updates_available = $true
+              files = @($manifestFiles.ToArray())
+            }
+            $manifest | ConvertTo-Json -Depth 8 |
+              Set-Content -Path "$env:GITHUB_WORKSPACE\BRO_AI-update-manifest.json" -Encoding UTF8
+
+            Write-Host "[PASS] Built an in-app update for installed version 0.12.0."
+            Write-Host "[PASS] Changed files: $($manifestFiles.Count)"
+            Write-Host "[PASS] Download size: $totalPatchBytes bytes ($([Math]::Round($totalPatchBytes / 1GB, 2)) GiB)"
+          } finally {
+            $oldArchive.Dispose()
+            $newArchive.Dispose()
+          }
+
+      - name: Publish stable 0.12.3 in-app update
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.12.3
+          name: BRO AI 0.12.3 — AMD GPU training update
+          target_commitish: \${{ github.sha }}
+          draft: false
+          prerelease: false
+          overwrite_files: true
+          body: |
+            BRO AI 0.12.3 adds strict GPU-training validation for the experimental AMD/ZLUDA build.
+
+            Existing BRO AI 0.12.0 installations can update from inside the app:
+            the updater downloads only files that changed between 0.12.0 and 0.12.3.
+            The patch includes the LibTorch 2.3.0 runtime files required by this GPU build.
+            Existing chats, model checkpoints and training data remain under %LOCALAPPDATA%\BRO_AI.
+
+            The updater validates every downloaded file with SHA-256 before applying it.
+            GPU training is still experimental and must pass RUN_GPU_TEST on the target AMD PC.
+          files: |
+            BRO_AI-update-manifest.json
+            update-assets/*
 
       - name: Upload full installer and GPU validation artifacts
         uses: actions/upload-artifact@v4
