@@ -1,0 +1,2 @@
+BRO AI 0.12.3 GPU validation build trigger
+This file intentionally triggers a CI build for the latest GPU launcher/runtime configuration.
