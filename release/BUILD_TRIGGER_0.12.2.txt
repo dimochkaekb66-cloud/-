@@ -1,0 +1,2 @@
+BRO AI 0.12.2 GPU probe fix build trigger.
+The self-test now copies CPU reference parameters under torch::NoGradGuard.
