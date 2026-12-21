@@ -1,0 +1,2 @@
+BRO AI 0.12.1 GPU diagnostics build trigger.
+The application changes are in src/model.cpp, src/main_window.cpp and src/launcher_main.cpp.
