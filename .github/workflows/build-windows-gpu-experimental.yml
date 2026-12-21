@@ -10,7 +10,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: bro-ai-torch230-gpu-validation-0123
+  group: bro-ai-torch230-gpu-validation-no-release-0123
   cancel-in-progress: false
 
 jobs:
