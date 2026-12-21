@@ -248,6 +248,7 @@ jobs:
           Copy-Item $updaterExe -Destination $package
           Copy-Item $gpuSmokeExe -Destination $package
           Copy-Item "$env:LIBTORCH_ROOT\lib\*.dll" -Destination $package
+          Copy-Item "$env:GITHUB_WORKSPACE\mkl-runtime-notice.txt" -Destination $package
           Copy-Item "$env:NVTOOLSEXT_PATH\bin\x64\nvToolsExt64_1.dll" -Destination $package
           Copy-Item "$env:GITHUB_WORKSPACE\gpu-runtime" -Destination $package -Recurse -Force
           $config = "$env:GITHUB_WORKSPACE\build\config"
