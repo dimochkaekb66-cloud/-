@@ -744,7 +744,7 @@ QString cudaDeviceDiagnostic() {
             if (!torch::allclose(cpuLogits, gpuLogits, 1.0e-2, 1.0e-2)) {
                 return QStringLiteral(
                     "GPU не готова: forward завершился, но результат GPU заметно "
-                    "отличается от CPU даже с допуском 1%%. "
+                    "отличается от CPU даже с допуском 1%. "
                     "Нужно проверить точность вычислений ZLUDA/cuBLAS.");
             }
 
