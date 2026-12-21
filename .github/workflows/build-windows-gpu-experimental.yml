@@ -10,7 +10,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: bro-ai-one-click-gpu
+  group: bro-ai-gpu-diagnostics-0121
   cancel-in-progress: false
 
 jobs:
