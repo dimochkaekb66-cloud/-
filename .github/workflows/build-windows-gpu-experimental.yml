@@ -367,8 +367,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: BRO_AI-0.12.3-GPU-Validation-RC-Windows
-          path: |
-            BRO_AI-Windows-x64-GPU-ZLUDA-Experimental.zip
-            release-assets/*
+          # Upload only the canonical full ZIP. The release-assets directory
+          # contains split copies of the same archive; including both doubled
+          # the user's Actions download without adding any installable content.
+          path: BRO_AI-Windows-x64-GPU-ZLUDA-Experimental.zip
           if-no-files-found: error
           compression-level: 0
