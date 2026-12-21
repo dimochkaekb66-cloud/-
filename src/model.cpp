@@ -428,7 +428,13 @@ TrainingResult trainModel(
         ? torch::Tensor()
         : torch::tensor(validationIds, cpuLongOptions());
 
-    const bool usedGpu = config.useGpu && torch::cuda::is_available();
+    const bool cudaAvailable = torch::cuda::is_available();
+    if (config.useGpu && !cudaAvailable) {
+        throw std::runtime_error(
+            "GPU was explicitly requested, but LibTorch cannot see a CUDA device. "
+            "CPU fallback is disabled so the app cannot report GPU training while running on CPU.");
+    }
+    const bool usedGpu = config.useGpu;
     const torch::Device device = usedGpu
         ? torch::Device(torch::kCUDA)
         : torch::Device(torch::kCPU);
@@ -440,6 +446,14 @@ TrainingResult trainModel(
         config.layers,
         config.heads);
     model->to(device);
+    if (usedGpu) {
+        for (const auto& parameter : model->parameters()) {
+            if (!parameter.is_cuda()) {
+                throw std::runtime_error(
+                    "GPU was requested, but a model parameter remained on the CPU after model.to(cuda).");
+            }
+        }
+    }
 
     torch::optim::AdamW optimizer(
         model->parameters(),
@@ -495,9 +509,17 @@ TrainingResult trainModel(
 
         optimizer.zero_grad();
         const auto logits = model->forward(x);
+        if (usedGpu && (!x.is_cuda() || !y.is_cuda() || !logits.is_cuda())) {
+            throw std::runtime_error(
+                "GPU was requested, but training inputs or forward output are not CUDA tensors.");
+        }
         const auto loss = torch::nn::functional::cross_entropy(
             logits.reshape({-1, model->vocabularySize}),
             y.reshape({-1}));
+        if (usedGpu && !loss.is_cuda()) {
+            throw std::runtime_error(
+                "GPU was requested, but the training loss was computed on the CPU.");
+        }
 
         if (!torch::isfinite(loss).item<bool>()) {
             throw std::runtime_error(
@@ -505,6 +527,28 @@ TrainingResult trainModel(
         }
 
         loss.backward();
+        if (usedGpu) {
+            bool checkedCudaGradient = false;
+            for (const auto& parameter : model->parameters()) {
+                const auto gradient = parameter.grad();
+                if (gradient.defined()) {
+                    if (!gradient.is_cuda()) {
+                        throw std::runtime_error(
+                            "GPU was requested, but a training gradient was produced on the CPU.");
+                    }
+                    if (!torch::isfinite(gradient).all().item<bool>()) {
+                        throw std::runtime_error(
+                            "GPU training produced a NaN or infinite gradient.");
+                    }
+                    checkedCudaGradient = true;
+                    break;
+                }
+            }
+            if (!checkedCudaGradient) {
+                throw std::runtime_error(
+                    "GPU training did not produce any parameter gradients.");
+            }
+        }
         torch::nn::utils::clip_grad_norm_(model->parameters(), 1.0);
         optimizer.step();
 
