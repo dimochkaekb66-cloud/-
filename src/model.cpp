@@ -707,11 +707,19 @@ QString cudaDeviceDiagnostic() {
             auto probe = BROAI(32, 64, 128, 2, 4);
             auto cpuReference = BROAI(32, 64, 128, 2, 4);
 
-            stage = QStringLiteral("копирование весов и перенос модели на GPU");
-            auto cpuParameters = cpuReference->named_parameters();
-            for (const auto& parameter : probe->named_parameters()) {
-                cpuParameters[parameter.key()].copy_(parameter.value());
+            stage = QStringLiteral("копирование весов CPU-эталона без градиентов");
+            {
+                // Parameter tensors are leaf variables with requires_grad=true.
+                // Synchronizing the CPU reference must not build an autograd graph
+                // or perform an in-place write while gradient tracking is enabled.
+                torch::NoGradGuard noGrad;
+                auto cpuParameters = cpuReference->named_parameters();
+                for (const auto& parameter : probe->named_parameters()) {
+                    cpuParameters[parameter.key()].copy_(parameter.value());
+                }
             }
+
+            stage = QStringLiteral("перенос тестовой модели на GPU");
             probe->to(device);
 
             const auto cpuOptions = torch::TensorOptions()
