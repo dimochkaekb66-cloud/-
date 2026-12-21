@@ -6,6 +6,7 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QCloseEvent>
+#include <QClipboard>
 #include <QDesktopServices>
 #include <QDir>
 #include <QFile>
@@ -274,6 +275,7 @@ QWidget* MainWindow::createTrainingPage() {
         QStringLiteral("Добавь TXT-файлы, выбери режим и нажми «Начать обучение». BRO AI сама проверит доступное устройство."),
         page);
     subtitle->setObjectName(QStringLiteral("sectionHint"));
+    const QString gpuDiagnostic = cudaDeviceDiagnostic();
     const bool gpuAvailable = cudaDeviceAvailable();
     auto* engineInfo = new QLabel(
         QStringLiteral("Вычислительное ядро: C++ / LibTorch · %1 · %2 потоков")
@@ -306,13 +308,18 @@ QWidget* MainWindow::createTrainingPage() {
         gpuAvailable
             ? QStringLiteral("BRO AI уже проверила основные операции видеокарты и может использовать её для обучения.")
             : QStringLiteral("Видеокарта не прошла проверку. BRO AI автоматически использует процессор."));
-    auto* gpuHint = new QLabel(
-        gpuAvailable
-            ? QStringLiteral("Видеокарта прошла тест. Нажми «Начать обучение» — BRO AI выберет её автоматически.")
-            : QStringLiteral("Совместимая видеокарта не обнаружена или не прошла тест. Обучение будет на CPU."),
-        page);
+    auto* gpuHint = new QLabel(gpuDiagnostic, page);
     gpuHint->setObjectName(QStringLiteral("sectionHint"));
     gpuHint->setWordWrap(true);
+    gpuHint->setTextInteractionFlags(Qt::TextSelectableByMouse);
+
+    auto* copyGpuDiagnosticButton = new QPushButton(
+        QStringLiteral("Скопировать отчёт проверки GPU"), page);
+    copyGpuDiagnosticButton->setObjectName(QStringLiteral("subtleButton"));
+    connect(copyGpuDiagnosticButton, &QPushButton::clicked, this,
+            [gpuDiagnostic]() {
+        QApplication::clipboard()->setText(gpuDiagnostic);
+    });
 
     auto* threadsRow = new QHBoxLayout();
     threadsRow->addWidget(new QLabel(QStringLiteral("Потоки CPU:"), page));
@@ -408,6 +415,7 @@ QWidget* MainWindow::createTrainingPage() {
     layout->addWidget(powerProfileCombo_);
     layout->addWidget(useGpuCheck_);
     layout->addWidget(gpuHint);
+    layout->addWidget(copyGpuDiagnosticButton);
     layout->addLayout(threadsRow);
     layout->addWidget(powerProfileInfoLabel_);
     layout->addWidget(intro);
