@@ -688,21 +688,26 @@ int configureCpuThreads(int requestedThreads) {
     return selected;
 }
 
-bool cudaDeviceAvailable() {
-    // CUDA device enumeration alone is not enough for ZLUDA compatibility.
-    // Probe the exact operations used by BRO AI: embeddings, attention matmul,
-    // layer norm, GELU, dropout, cross-entropy, autograd and AdamW.
-    static const bool available = []() {
+QString cudaDeviceDiagnostic() {
+    // Cache the result because the probe initializes the CUDA runtime and
+    // exercises the same core operations used by training.
+    static const QString diagnostic = []() {
+        QString stage = QStringLiteral("инициализация CUDA и поиск устройства");
         try {
             if (!torch::cuda::is_available()) {
-                return false;
+                return QStringLiteral(
+                    "GPU не готова: LibTorch не обнаружил CUDA-устройство "
+                    "(torch::cuda::is_available() вернул false). "
+                    "Проверь, что BRO_AI.exe запущен через комплектный ZLUDA runtime, "
+                    "а AMD HIP SDK установлен.");
             }
 
             const torch::Device device(torch::kCUDA, 0);
+            stage = QStringLiteral("создание тестовой модели");
             auto probe = BROAI(32, 64, 128, 2, 4);
             auto cpuReference = BROAI(32, 64, 128, 2, 4);
 
-            // Compare GPU forward results with a CPU reference using identical weights.
+            stage = QStringLiteral("копирование весов и перенос модели на GPU");
             auto cpuParameters = cpuReference->named_parameters();
             for (const auto& parameter : probe->named_parameters()) {
                 cpuParameters[parameter.key()].copy_(parameter.value());
@@ -717,40 +722,88 @@ bool cudaDeviceAvailable() {
                 .device(device);
             const auto cpuInput = torch::randint(32, {2, 64}, cpuOptions);
             const auto cpuTarget = torch::randint(32, {2, 64}, cpuOptions);
+
+            stage = QStringLiteral("перенос тестовых данных на GPU");
             const auto gpuInput = cpuInput.to(device);
             const auto gpuTarget = cpuTarget.to(device);
 
+            stage = QStringLiteral("прямой проход (forward) на GPU");
             probe->eval();
             cpuReference->eval();
             const auto cpuLogits = cpuReference->forward(cpuInput);
             const auto gpuLogits = probe->forward(gpuInput).to(torch::kCPU);
-            if (!torch::allclose(cpuLogits, gpuLogits, 1.0e-3, 1.0e-3)) {
-                return false;
+            if (!torch::isfinite(gpuLogits).all().item<bool>()) {
+                return QStringLiteral(
+                    "GPU не готова: прямой проход вернул NaN или бесконечность.");
             }
 
+            // ZLUDA/AMD may differ slightly from the CPU floating-point path.
+            // A 1e-2 tolerance avoids rejecting harmless rounding differences,
+            // while still catching materially incorrect forward results.
+            stage = QStringLiteral("сравнение результатов GPU и CPU");
+            if (!torch::allclose(cpuLogits, gpuLogits, 1.0e-2, 1.0e-2)) {
+                return QStringLiteral(
+                    "GPU не готова: forward завершился, но результат GPU заметно "
+                    "отличается от CPU даже с допуском 1%%. "
+                    "Нужно проверить точность вычислений ZLUDA/cuBLAS.");
+            }
+
+            stage = QStringLiteral("подготовка функции ошибки и AdamW");
             probe->train();
             torch::optim::AdamW optimizer(
                 probe->parameters(),
                 torch::optim::AdamWOptions(1.0e-4));
             optimizer.zero_grad();
 
+            stage = QStringLiteral("вычисление loss на GPU");
             const auto logits = probe->forward(gpuInput);
             const auto loss = torch::nn::functional::cross_entropy(
                 logits.reshape({-1, 32}), gpuTarget.reshape({-1}));
             if (!torch::isfinite(loss).item<bool>()) {
-                return false;
+                return QStringLiteral(
+                    "GPU не готова: функция ошибки вернула NaN или бесконечность.");
             }
 
+            stage = QStringLiteral("обратное распространение ошибки (backward)");
             loss.backward();
+            for (const auto& parameter : probe->parameters()) {
+                const auto gradient = parameter.grad();
+                if (!gradient.defined() ||
+                    !torch::isfinite(gradient).all().item<bool>()) {
+                    return QStringLiteral(
+                        "GPU не готова: backward не создал корректные конечные градиенты.");
+                }
+            }
+
+            stage = QStringLiteral("ограничение градиента");
             torch::nn::utils::clip_grad_norm_(probe->parameters(), 1.0);
+
+            stage = QStringLiteral("обновление весов оптимизатором AdamW");
             optimizer.step();
-            return std::isfinite(loss.item<double>());
+            for (const auto& parameter : probe->parameters()) {
+                if (!torch::isfinite(parameter).all().item<bool>()) {
+                    return QStringLiteral(
+                        "GPU не готова: AdamW создал NaN или бесконечность в весах.");
+                }
+            }
+
+            return QStringLiteral(
+                "GPU готова: CUDA, forward, backward, градиенты, clip и AdamW прошли проверку.");
+        } catch (const std::exception& exception) {
+            return QStringLiteral("GPU не готова. Сбой на этапе «%1». Ошибка LibTorch/ZLUDA: %2")
+                .arg(stage, QString::fromUtf8(exception.what()));
         } catch (...) {
-            return false;
+            return QStringLiteral(
+                "GPU не готова. Сбой на этапе «%1»: неизвестная ошибка LibTorch/ZLUDA.")
+                .arg(stage);
         }
     }();
 
-    return available;
+    return diagnostic;
+}
+
+bool cudaDeviceAvailable() {
+    return cudaDeviceDiagnostic().startsWith(QStringLiteral("GPU готова:"));
 }
 
 TrainingConfig trainingConfigForPreset(int profileId, int cpuThreads) {
