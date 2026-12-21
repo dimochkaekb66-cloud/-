@@ -244,7 +244,7 @@ void prependPath(const std::vector<fs::path>& paths) {
     setEnvironmentValue(L"PATH", combined);
 }
 
-int runLauncher() {
+int runLauncher(bool gpuSmokeTest) {
     const fs::path appDirectory = applicationDirectory();
     if (appDirectory.empty()) {
         MessageBoxW(nullptr, L"Не удалось определить папку BRO AI.",
@@ -252,10 +252,13 @@ int runLauncher() {
         return 1;
     }
 
-    const fs::path coreExecutable = appDirectory / L"BRO_AI_Core.exe";
-    if (!isFile(coreExecutable)) {
+    const fs::path targetExecutable = appDirectory /
+        (gpuSmokeTest ? L"BRO_AI_GPU_Smoke.exe" : L"BRO_AI_Core.exe");
+    if (!isFile(targetExecutable)) {
         MessageBoxW(nullptr,
-                    L"Не найден BRO_AI_Core.exe. Проверь целостность установки BRO AI.",
+                    gpuSmokeTest
+                        ? L"Не найден BRO_AI_GPU_Smoke.exe. Проверь целостность тестового пакета."
+                        : L"Не найден BRO_AI_Core.exe. Проверь целостность установки BRO AI.",
                     L"BRO AI", MB_OK | MB_ICONERROR);
         return 2;
     }
@@ -265,25 +268,44 @@ int runLauncher() {
 
     // A package without the bundled ZLUDA runtime is the normal CPU build.
     if (!isFile(zludaExecutable)) {
-        return launchCoreDirectly(coreExecutable, appDirectory);
+        if (gpuSmokeTest) {
+            MessageBoxW(nullptr,
+                        L"GPU-тест остановлен: в пакете не найден ZLUDA runtime. CPU-тест вместо GPU запускаться не будет.",
+                        L"BRO AI GPU test", MB_OK | MB_ICONERROR);
+            return 3;
+        }
+        return launchCoreDirectly(targetExecutable, appDirectory);
     }
 
     const fs::path hipRoot = findHipSdkRoot();
     if (hipRoot.empty()) {
+        if (gpuSmokeTest) {
+            MessageBoxW(nullptr,
+                        L"GPU-тест остановлен: AMD HIP SDK не найден. CPU-тест вместо GPU запускаться не будет.",
+                        L"BRO AI GPU test", MB_OK | MB_ICONERROR);
+            return 4;
+        }
         MessageBoxW(nullptr,
                     L"AMD HIP SDK не найден. BRO AI запустится на процессоре.\n\n"
                     L"Для автоматического ускорения на AMD установи совместимый AMD HIP SDK.",
                     L"BRO AI", MB_OK | MB_ICONINFORMATION);
-        return launchCoreDirectly(coreExecutable, appDirectory);
+        return launchCoreDirectly(targetExecutable, appDirectory);
     }
 
     std::wstring stagingError;
     if (!stageZludaRuntime(appDirectory, zludaDirectory, &stagingError)) {
+        if (gpuSmokeTest) {
+            MessageBoxW(nullptr,
+                        (L"GPU-тест остановлен: не удалось подготовить ZLUDA runtime.\n\n" +
+                         stagingError).c_str(),
+                        L"BRO AI GPU test", MB_OK | MB_ICONERROR);
+            return 5;
+        }
         MessageBoxW(nullptr,
                     (L"Не удалось подготовить видеокарту. BRO AI запустится на процессоре.\n\n" +
                      stagingError).c_str(),
                     L"BRO AI", MB_OK | MB_ICONWARNING);
-        return launchCoreDirectly(coreExecutable, appDirectory);
+        return launchCoreDirectly(targetExecutable, appDirectory);
     }
 
     const fs::path hipBin = hipRoot / L"bin";
@@ -306,7 +328,7 @@ int runLauncher() {
     PROCESS_INFORMATION processInfo{};
     const std::wstring commandLine =
         quoteArgument(zludaExecutable.wstring()) + L" -- " +
-        quoteArgument(coreExecutable.wstring());
+        quoteArgument(targetExecutable.wstring());
 
     if (!startProcess(zludaExecutable, commandLine, appDirectory, &processInfo)) {
         const DWORD code = GetLastError();
@@ -314,7 +336,24 @@ int runLauncher() {
                     (L"Не удалось запустить графический режим. BRO AI попробует CPU.\n\n"
                      L"Код Windows: " + std::to_wstring(code)).c_str(),
                     L"BRO AI", MB_OK | MB_ICONWARNING);
-        return launchCoreDirectly(coreExecutable, appDirectory);
+        return gpuSmokeTest ? 6 : launchCoreDirectly(targetExecutable, appDirectory);
+    }
+
+    if (gpuSmokeTest) {
+        const DWORD waitResult = WaitForSingleObject(processInfo.hProcess, 180000);
+        DWORD exitCode = 1;
+        const bool gotExitCode =
+            waitResult == WAIT_OBJECT_0 &&
+            GetExitCodeProcess(processInfo.hProcess, &exitCode);
+        CloseHandle(processInfo.hThread);
+        CloseHandle(processInfo.hProcess);
+        if (!gotExitCode) {
+            MessageBoxW(nullptr,
+                        L"GPU-тест не завершился за 3 минуты или не вернул код результата. Проверь gpu_training_test.txt.",
+                        L"BRO AI GPU test", MB_OK | MB_ICONWARNING);
+            return 124;
+        }
+        return static_cast<int>(exitCode);
     }
 
     // Catch immediate ZLUDA startup failures. A running launcher is left alone;
@@ -332,7 +371,7 @@ int runLauncher() {
         MessageBoxW(nullptr,
                     L"Графический режим не запустился. BRO AI откроется на процессоре.",
                     L"BRO AI", MB_OK | MB_ICONWARNING);
-        return launchCoreDirectly(coreExecutable, appDirectory);
+        return launchCoreDirectly(targetExecutable, appDirectory);
     }
 
     return 0;
@@ -340,6 +379,9 @@ int runLauncher() {
 
 } // namespace
 
-int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
-    return runLauncher();
+int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR commandLine, int) {
+    const std::wstring arguments = commandLine ? commandLine : L"";
+    const bool gpuSmokeTest =
+        arguments.find(L"--gpu-smoke-test") != std::wstring::npos;
+    return runLauncher(gpuSmokeTest);
 }
