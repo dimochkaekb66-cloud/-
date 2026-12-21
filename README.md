@@ -78,17 +78,21 @@ CPU thread count is selectable up to the number of logical processors detected. 
 
 The **Учиться до целевого числа ошибок** mode removes the fixed step limit. It evaluates top-1 next-codepoint predictions on a held-out validation sample and stops only after the configured maximum error count is met on three consecutive checks (checks occur every 100 training steps). The default is one incorrect character prediction. This is a strict target and may never be reached on a large or varied corpus; the validation check samples up to 128 context windows, so the exact number of compared predictions depends on the selected context size. Training can always be stopped manually. This count is not the same as cross-entropy loss and is not a count of misspelled words or incorrect answers to questions.
 
-## One-click AMD GPU launcher 0.12.1
+## One-click AMD GPU launcher 0.12.3
 
 The AMD package now starts through a small `BRO_AI.exe` launcher. It automatically prepares the bundled ZLUDA runtime, detects an installed AMD HIP SDK and then opens `BRO_AI_Core.exe`. No separate PowerShell command or manual ZLUDA staging is needed.
 
-The package still requires a current AMD graphics driver and a compatible AMD HIP SDK (the tested setup used HIP SDK 6.4). The HIP SDK is not bundled into the application. If it is missing, or if runtime preparation fails, BRO AI opens in CPU mode.
+The package still requires a current AMD graphics driver and a compatible AMD HIP SDK (the reference-tested setup used HIP SDK 6.4). The HIP SDK is not bundled into the application. If it is missing, or if runtime preparation fails, the normal app opens in CPU mode. The explicit GPU smoke-test command refuses CPU fallback.
 
 Before enabling GPU training, BRO AI runs a real compatibility probe covering CUDA device enumeration, model transfer, forward pass, backpropagation, gradient checks, gradient clipping and AdamW. Runtime detection alone is not considered proof of working GPU training. If the probe fails, the GPU option remains unavailable and training uses the CPU.
 
 Version 0.12.1 shows the exact probe stage and LibTorch/ZLUDA error instead of silently reporting only that GPU is unavailable. The report can be copied from the **Обучение** tab with one button. A small floating-point tolerance is used when comparing CPU and GPU forward results; the probe still requires finite forward values, gradients and updated weights.
 
-**Compatibility limitation:** this package deliberately keeps CUDA-enabled LibTorch 2.4.0+cu118 so the 0.12.0-to-0.12.1 update does not replace large LibTorch files. The published RX 9060 XT / gfx1200 reference stack uses ZLUDA v6-preview.69, HIP SDK 6.4 and LibTorch 2.3.0+cu118. Therefore 2.4.0+cu118 is still an unverified combination on this GPU. A successful cloud build is not a hardware test, and this diagnostics update does not itself guarantee that GPU training will become available.
+**Compatibility baseline:** the 0.12.3 GPU validation candidate uses CUDA-enabled LibTorch 2.3.0+cu118 to match the published RX 9060 XT / gfx1200 reference stack: ZLUDA v6-preview.69, AMD HIP SDK 6.4 and LibTorch 2.3.0+cu118. The earlier 0.12.2 package used LibTorch 2.4.0+cu118, which is not the reference-tested combination.
+
+Version 0.12.3 adds a strict GPU-training path: when GPU use is requested, the trainer now refuses to continue on CPU if CUDA is unavailable, and checks that inputs, forward output, loss and gradients stay on CUDA. It also packages **BRO_AI_GPU_Smoke.exe**. Run **RUN_GPU_TEST.bat** from the installation folder to execute three real training/AdamW steps through the same native trainer, save and reload a temporary checkpoint, and write a report to %LOCALAPPDATA%\\BRO_AI\\gpu_training_test.txt. A hosted CI runner without a physical GPU reports this integration test as skipped, not passed.
+
+Because LibTorch 2.3.0 replaces the large 2.4.0 runtime DLL set, this validation candidate requires a full application-package installation rather than the compact 0.12.2 updater. User data remains in %LOCALAPPDATA%\\BRO_AI and is not included in the installer. A successful Windows CI build is still not proof of GPU functionality; the packaged mini-training test must pass on the RX 9060 XT itself.
 
 To train, open BRO_AI.exe, go to **Обучение**, add TXT data (or collect pages from the built-in **Источники** tab), and click **Начать обучение**. The app selects the checked, validated GPU automatically; otherwise it runs on CPU.
 
